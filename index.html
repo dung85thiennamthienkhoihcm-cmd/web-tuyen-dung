@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tuyển dụng - Công ty ABC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#trang-chu" class="logo">Công ty ABC</a>
+      <nav class="nav">
+        <a href="#trang-chu">Trang chủ</a>
+        <a href="#vi-tri">Vị trí</a>
+        <a href="#ung-tuyen">Ứng tuyển</a>
+        <a href="chamcong.html">Chấm công</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Trang chủ -->
+    <section id="trang-chu" class="hero">
+      <div class="container">
+        <h1>Gia nhập Công ty ABC</h1>
+        <p>
+          Công ty ABC là doanh nghiệp năng động, luôn đặt con người làm trọng tâm.
+          Chúng tôi mang đến môi trường làm việc thân thiện, cơ hội học hỏi và
+          lộ trình thăng tiến rõ ràng cho mọi thành viên.
+        </p>
+        <a href="#vi-tri" class="btn btn-light">Xem vị trí tuyển dụng</a>
+      </div>
+    </section>
+
+    <!-- Danh sách vị trí -->
+    <section id="vi-tri" class="section">
+      <div class="container">
+        <h2>Vị trí đang tuyển</h2>
+        <div id="job-list" class="job-list">
+          <!-- Được tạo bằng JavaScript (script.js) -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Form ứng tuyển -->
+    <section id="ung-tuyen" class="section section-alt">
+      <div class="container narrow">
+        <h2>Ứng tuyển ngay</h2>
+
+        <form id="apply-form" novalidate>
+          <div class="field">
+            <label for="fullname">Họ và tên *</label>
+            <input type="text" id="fullname" name="fullname" placeholder="Nguyễn Văn A" required>
+            <small class="error"></small>
+          </div>
+
+          <div class="field">
+            <label for="email">Email *</label>
+            <input type="email" id="email" name="email" placeholder="ban@example.com" required>
+            <small class="error"></small>
+          </div>
+
+          <div class="field">
+            <label for="phone">Số điện thoại *</label>
+            <input type="tel" id="phone" name="phone" placeholder="0901234567" required>
+            <small class="error"></small>
+          </div>
+
+          <div class="field">
+            <label for="position">Vị trí muốn ứng tuyển *</label>
+            <select id="position" name="position" required>
+              <option value="">-- Chọn vị trí --</option>
+            </select>
+            <small class="error"></small>
+          </div>
+
+          <div class="field">
+            <label for="cv">Tải lên CV (PDF, DOC, DOCX) *</label>
+            <input type="file" id="cv" name="cv" accept=".pdf,.doc,.docx" required>
+            <small class="hint" id="cv-name"></small>
+            <small class="error"></small>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Gửi hồ sơ</button>
+        </form>
+
+        <div id="thank-you" class="thank-you" hidden>
+          <h3>Cảm ơn bạn đã ứng tuyển!</h3>
+          <p id="thank-you-text"></p>
+          <button type="button" id="apply-again" class="btn btn-primary">Gửi hồ sơ khác</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; 2026 Công ty ABC. Mọi quyền được bảo lưu.</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

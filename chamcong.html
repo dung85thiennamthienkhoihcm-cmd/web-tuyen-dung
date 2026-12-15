@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chấm công - Công ty ABC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="logo">Công ty ABC</a>
+      <nav class="nav">
+        <a href="index.html#trang-chu">Trang chủ</a>
+        <a href="index.html#vi-tri">Vị trí</a>
+        <a href="index.html#ung-tuyen">Ứng tuyển</a>
+        <a href="chamcong.html" class="active">Chấm công</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container">
+      <h2>Chấm công</h2>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="tab-today" role="tab">Chấm công</button>
+        <button class="tab" data-tab="tab-employees" role="tab">Nhân viên &amp; lịch</button>
+        <button class="tab" data-tab="tab-companies" role="tab">Giờ công ty</button>
+        <button class="tab" data-tab="tab-history" role="tab">Lịch sử</button>
+      </div>
+
+      <!-- Tab 1: Chấm công theo ngày -->
+      <section id="tab-today" class="tab-panel">
+        <div class="toolbar">
+          <label>Ngày
+            <input type="date" id="today-date">
+          </label>
+          <label>Công ty
+            <select id="today-company" class="company-filter"></select>
+          </label>
+          <span id="clock" class="clock"></span>
+        </div>
+        <p class="hint" id="today-note"></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhân viên</th>
+                <th>Công ty</th>
+                <th>Giờ quy định</th>
+                <th>Giờ vào</th>
+                <th>Giờ ra</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="today-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 2: Nhân viên & lịch đi làm -->
+      <section id="tab-employees" class="tab-panel" hidden>
+        <form id="employee-form" class="card-form">
+          <h3 id="employee-form-title">Thêm nhân viên</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="emp-name">Họ và tên *</label>
+              <input type="text" id="emp-name" required>
+            </div>
+            <div class="field">
+              <label for="emp-company">Công ty *</label>
+              <select id="emp-company" required></select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Lịch đi làm *</label>
+            <div class="days" id="emp-days"></div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu</button>
+            <button type="button" id="emp-cancel" class="btn btn-outline" hidden>Hủy</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhân viên</th>
+                <th>Công ty</th>
+                <th>Lịch đi làm</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="employee-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 3: Giờ chấm công của từng công ty -->
+      <section id="tab-companies" class="tab-panel" hidden>
+        <form id="company-form" class="card-form">
+          <h3 id="company-form-title">Thêm công ty</h3>
+          <div class="grid-3">
+            <div class="field">
+              <label for="co-name">Tên công ty *</label>
+              <input type="text" id="co-name" required>
+            </div>
+            <div class="field">
+              <label for="co-in">Giờ vào *</label>
+              <input type="time" id="co-in" value="08:00" required>
+            </div>
+            <div class="field">
+              <label for="co-out">Giờ ra *</label>
+              <input type="time" id="co-out" value="17:00" required>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu</button>
+            <button type="button" id="co-cancel" class="btn btn-outline" hidden>Hủy</button>
+          </div>
+          <p class="hint">Đổi giờ chỉ áp dụng cho các lần chấm công sau đó; các ngày đã chấm giữ nguyên giờ quy định cũ.</p>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Công ty</th>
+                <th>Giờ vào</th>
+                <th>Giờ ra</th>
+                <th>Số nhân viên</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="company-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 4: Lịch sử -->
+      <section id="tab-history" class="tab-panel" hidden>
+        <div class="toolbar">
+          <label>Từ ngày
+            <input type="date" id="hist-from">
+          </label>
+          <label>Đến ngày
+            <input type="date" id="hist-to">
+          </label>
+          <label>Công ty
+            <select id="hist-company" class="company-filter"></select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày</th>
+                <th>Nhân viên</th>
+                <th>Công ty</th>
+                <th>Giờ quy định</th>
+                <th>Giờ vào</th>
+                <th>Giờ ra</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; 2026 Công ty ABC. Mọi quyền được bảo lưu.</p>
+    </div>
+  </footer>
+
+  <script src="chamcong.js"></script>
+</body>
+</html>
