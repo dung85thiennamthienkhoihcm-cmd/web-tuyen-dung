@@ -5,8 +5,8 @@
 }
 
 :root {
-  --primary: #1d4ed8;
-  --primary-dark: #1e3a8a;
+  --primary: #4b5563;
+  --primary-dark: #1f2937;
   --text: #1f2937;
   --muted: #6b7280;
   --bg-alt: #f3f4f6;
@@ -114,7 +114,7 @@ body {
 }
 
 .btn-light:hover {
-  background: #e0e7ff;
+  background: #e5e7eb;
 }
 
 .btn-primary {
@@ -133,7 +133,7 @@ body {
 }
 
 .btn-outline:hover {
-  background: #eff6ff;
+  background: #f3f4f6;
 }
 
 .btn-block {
@@ -230,7 +230,7 @@ form {
 .field select:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+  box-shadow: 0 0 0 3px rgba(75, 85, 99, 0.2);
 }
 
 .field.invalid input,
@@ -453,7 +453,7 @@ td.empty {
 }
 
 .badge.good  { background: #dcfce7; color: #166534; }
-.badge.info  { background: #dbeafe; color: #1e40af; }
+.badge.info  { background: #e5e7eb; color: #374151; }
 .badge.warn  { background: #fef3c7; color: #92400e; }
 .badge.bad   { background: #fee2e2; color: #991b1b; }
 .badge.muted { background: var(--bg-alt); color: var(--muted); }
