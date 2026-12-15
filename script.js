@@ -18,6 +18,7 @@ jobs.forEach((job) => {
   card.innerHTML = `
     <h3>${job.title}</h3>
     <ul class="job-meta">
+      ${job.company ? `<li><strong>Công ty:</strong> ${job.company}</li>` : ""}
       <li><strong>Mức lương:</strong> ${job.salary}</li>
       <li><strong>Địa điểm:</strong> ${job.location}</li>
       <li class="job-bonus"><strong>Thưởng giới thiệu:</strong> ${formatMoney(rates[job.id])}</li>
@@ -151,6 +152,25 @@ function saveReferral(data, refCode) {
   return ctv;
 }
 
+// Lưu mọi hồ sơ ứng tuyển vào kho ứng viên, phân theo công ty của vị trí (ungvien-store.js)
+function saveCandidate(data, ctv) {
+  const job = jobs.find((j) => j.id === data.positionId);
+  const store = uvLoad();
+  const company = uvEnsureCompany(store, (job && job.company) || "Chưa phân công ty");
+  uvAddCandidate(store, {
+    companyId: company.id,
+    name: data.fullname,
+    email: data.email,
+    phone: data.phone,
+    jobId: data.positionId,
+    jobTitle: data.position,
+    cvFileName: data.cvFileName,
+    ctvCode: ctv ? ctv.code : "",
+    source: "web",
+  });
+  uvSave(store);
+}
+
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (!validate()) return;
@@ -168,6 +188,7 @@ form.addEventListener("submit", (e) => {
 
   const refCode = refInput.value.trim();
   const ctv = refCode ? saveReferral(data, refCode) : null;
+  saveCandidate(data, ctv);
 
   thankYouText.textContent =
     `Chào ${data.fullname}, chúng tôi đã nhận hồ sơ (${data.cvFileName}) ` +

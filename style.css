@@ -445,6 +445,7 @@ td.empty {
 }
 
 .badge {
+  white-space: nowrap;
   display: inline-block;
   padding: 3px 10px;
   border-radius: 999px;
@@ -619,5 +620,65 @@ td.empty {
 
   .intro {
     margin-top: -8px;
+  }
+}
+
+/* ===== Ứng viên theo công ty ===== */
+.company-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--bg-alt);
+}
+
+.chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.chip-count {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bg-alt);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.chip.active .chip-count {
+  background: #fff;
+  color: var(--primary);
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  .toolbar-actions {
+    margin-left: 0;
   }
 }

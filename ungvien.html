@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ứng viên theo công ty - Công ty ABC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="logo">Công ty ABC</a>
+      <nav class="nav">
+        <a href="index.html#trang-chu">Trang chủ</a>
+        <a href="index.html#vi-tri">Vị trí</a>
+        <a href="index.html#ung-tuyen">Ứng tuyển</a>
+        <a href="ungvien.html" class="active">Ứng viên</a>
+        <a href="congtacvien.html">Cộng tác viên</a>
+        <a href="chamcong.html">Chấm công</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container">
+      <h2>Kho ứng viên theo công ty</h2>
+      <p class="intro">
+        Mọi hồ sơ nộp qua form ứng tuyển được tự động lưu vào công ty của vị trí đã chọn.
+        Bạn cũng có thể thêm ứng viên thủ công, chuyển ứng viên sang công ty khác và xuất danh sách ra Excel (CSV).
+      </p>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="tab-candidates" role="tab">Ứng viên</button>
+        <button class="tab" data-tab="tab-companies" role="tab">Công ty</button>
+      </div>
+
+      <!-- Tab 1: Ứng viên theo công ty -->
+      <section id="tab-candidates" class="tab-panel">
+        <div class="company-chips" id="company-chips" aria-label="Chọn công ty"></div>
+
+        <div class="stats" id="cand-stats"></div>
+
+        <div class="toolbar">
+          <label>Tìm kiếm
+            <input type="search" id="cand-search" placeholder="Tên, SĐT, email, vị trí...">
+          </label>
+          <label>Trạng thái
+            <select id="cand-filter-status"></select>
+          </label>
+          <div class="toolbar-actions">
+            <button type="button" id="cand-add-btn" class="btn btn-primary">+ Thêm ứng viên</button>
+            <button type="button" id="cand-export" class="btn btn-outline">Xuất CSV</button>
+          </div>
+        </div>
+
+        <form id="cand-form" class="card-form" hidden>
+          <h3 id="cand-form-title">Thêm ứng viên</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="cand-company">Công ty *</label>
+              <select id="cand-company" required></select>
+            </div>
+            <div class="field">
+              <label for="cand-job">Vị trí ứng tuyển</label>
+              <input type="text" id="cand-job" list="job-titles" placeholder="VD: Kế toán">
+              <datalist id="job-titles"></datalist>
+            </div>
+            <div class="field">
+              <label for="cand-name">Họ và tên *</label>
+              <input type="text" id="cand-name" required>
+            </div>
+            <div class="field">
+              <label for="cand-phone">Số điện thoại</label>
+              <input type="tel" id="cand-phone" placeholder="0901234567">
+            </div>
+            <div class="field">
+              <label for="cand-email">Email</label>
+              <input type="email" id="cand-email" placeholder="ban@example.com">
+            </div>
+            <div class="field">
+              <label for="cand-note">Ghi chú</label>
+              <input type="text" id="cand-note" placeholder="Kinh nghiệm, lịch hẹn...">
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu</button>
+            <button type="button" id="cand-cancel" class="btn btn-outline">Hủy</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày nộp</th>
+                <th>Ứng viên</th>
+                <th>Vị trí</th>
+                <th>Công ty</th>
+                <th>Nguồn</th>
+                <th>Trạng thái</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="cand-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 2: Danh sách công ty -->
+      <section id="tab-companies" class="tab-panel" hidden>
+        <form id="company-form" class="card-form">
+          <h3 id="company-form-title">Thêm công ty</h3>
+          <div class="grid-3">
+            <div class="field">
+              <label for="company-name">Tên công ty *</label>
+              <input type="text" id="company-name" required>
+            </div>
+            <div class="field">
+              <label for="company-contact">Người liên hệ</label>
+              <input type="text" id="company-contact">
+            </div>
+            <div class="field">
+              <label for="company-phone">Điện thoại</label>
+              <input type="tel" id="company-phone">
+            </div>
+          </div>
+          <div class="field">
+            <label for="company-note">Ghi chú</label>
+            <input type="text" id="company-note" placeholder="Địa chỉ, yêu cầu tuyển dụng...">
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu</button>
+            <button type="button" id="company-cancel" class="btn btn-outline" hidden>Hủy</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Công ty</th>
+                <th>Liên hệ</th>
+                <th>Ứng viên</th>
+                <th>Đã nhận việc</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="company-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; 2026 Công ty ABC. Mọi quyền được bảo lưu.</p>
+    </div>
+  </footer>
+
+  <script src="jobs.js"></script>
+  <script src="ungvien-store.js"></script>
+  <script src="ungvien.js"></script>
+</body>
+</html>

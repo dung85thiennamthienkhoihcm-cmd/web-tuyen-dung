@@ -1,8 +1,10 @@
 // Danh sách vị trí tuyển dụng mẫu (dùng chung cho trang Tuyển dụng và Cộng tác viên)
+// company: công ty tuyển dụng (ứng viên được lưu theo công ty, xem trang Ứng viên)
 // commission: hoa hồng mặc định (VNĐ) trả cho cộng tác viên khi ứng viên được nhận việc
 const jobs = [
   {
     id: "web-dev",
+    company: "Công ty TNHH Công nghệ Sao Việt",
     title: "Lập trình viên Web",
     salary: "15 - 25 triệu VNĐ",
     location: "TP. Hồ Chí Minh",
@@ -12,6 +14,7 @@ const jobs = [
   },
   {
     id: "marketing",
+    company: "Công ty CP Truyền thông Ánh Dương",
     title: "Nhân viên Marketing",
     salary: "10 - 15 triệu VNĐ",
     location: "Hà Nội",
@@ -21,6 +24,7 @@ const jobs = [
   },
   {
     id: "accountant",
+    company: "Công ty TNHH Thương mại Minh Phát",
     title: "Kế toán",
     salary: "9 - 13 triệu VNĐ",
     location: "Đà Nẵng",
