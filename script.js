@@ -1,30 +1,4 @@
-// Danh sách vị trí tuyển dụng mẫu
-const jobs = [
-  {
-    id: "web-dev",
-    title: "Lập trình viên Web",
-    salary: "15 - 25 triệu VNĐ",
-    location: "TP. Hồ Chí Minh",
-    description:
-      "Phát triển và bảo trì website của công ty bằng HTML, CSS, JavaScript. Ưu tiên ứng viên có kinh nghiệm với React hoặc Node.js.",
-  },
-  {
-    id: "marketing",
-    title: "Nhân viên Marketing",
-    salary: "10 - 15 triệu VNĐ",
-    location: "Hà Nội",
-    description:
-      "Lên kế hoạch và triển khai các chiến dịch quảng bá trên mạng xã hội, viết nội dung và theo dõi hiệu quả chiến dịch.",
-  },
-  {
-    id: "accountant",
-    title: "Kế toán",
-    salary: "9 - 13 triệu VNĐ",
-    location: "Đà Nẵng",
-    description:
-      "Thực hiện nghiệp vụ kế toán tổng hợp, lập báo cáo thuế, theo dõi công nợ và thu chi hằng ngày của công ty.",
-  },
-];
+// Danh sách vị trí nằm trong jobs.js, dữ liệu cộng tác viên trong ctv-store.js
 
 const jobList = document.getElementById("job-list");
 const positionSelect = document.getElementById("position");
@@ -33,8 +7,11 @@ const thankYou = document.getElementById("thank-you");
 const thankYouText = document.getElementById("thank-you-text");
 const cvInput = document.getElementById("cv");
 const cvName = document.getElementById("cv-name");
+const refInput = document.getElementById("ref-code");
+const refName = document.getElementById("ref-name");
 
 // Hiển thị danh sách vị trí và đổ dữ liệu vào ô chọn
+const rates = ctvLoad().rates;
 jobs.forEach((job) => {
   const card = document.createElement("article");
   card.className = "job-card";
@@ -43,6 +20,7 @@ jobs.forEach((job) => {
     <ul class="job-meta">
       <li><strong>Mức lương:</strong> ${job.salary}</li>
       <li><strong>Địa điểm:</strong> ${job.location}</li>
+      <li class="job-bonus"><strong>Thưởng giới thiệu:</strong> ${formatMoney(rates[job.id])}</li>
     </ul>
     <p class="job-desc">${job.description}</p>
     <button type="button" class="btn btn-outline" data-job="${job.id}">Ứng tuyển vị trí này</button>
@@ -71,6 +49,19 @@ cvInput.addEventListener("change", () => {
   cvName.textContent = file ? "Đã chọn: " + file.name : "";
   if (file) clearError(cvInput);
 });
+
+// Mã cộng tác viên: lấy từ link giới thiệu (?ref=CTV001) và hiện tên người giới thiệu
+const refFromUrl = (new URLSearchParams(location.search).get("ref") || "").trim().toUpperCase();
+
+function showRefName() {
+  const code = refInput.value.trim();
+  const ctv = code ? ctvFindByCode(ctvLoad(), code) : null;
+  refName.textContent = ctv ? "Người giới thiệu: " + ctv.name : "";
+}
+
+refInput.value = refFromUrl;
+showRefName();
+refInput.addEventListener("input", showRefName);
 
 // Xóa lỗi khi người dùng nhập lại
 form.querySelectorAll("input, select").forEach((el) => {
@@ -121,12 +112,43 @@ function validate() {
     ok = false;
   }
 
+  const refCode = refInput.value.trim();
+  if (refCode && !ctvFindByCode(ctvLoad(), refCode)) {
+    setError(refInput, "Mã cộng tác viên không tồn tại. Kiểm tra lại hoặc để trống.");
+    ok = false;
+  }
+
   if (!cvInput.files[0]) {
     setError(cvInput, "Vui lòng chọn file CV.");
     ok = false;
   }
 
   return ok;
+}
+
+// Ghi nhận hồ sơ do cộng tác viên giới thiệu để tính hoa hồng
+function saveReferral(data, refCode) {
+  const store = ctvLoad();
+  const ctv = ctvFindByCode(store, refCode);
+  if (!ctv) return null;
+  const now = new Date().toISOString();
+  store.referrals.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    ctvId: ctv.id,
+    ctvCode: ctv.code,
+    ctvName: ctv.name,
+    candidate: data.fullname,
+    email: data.email,
+    phone: data.phone,
+    jobId: data.positionId,
+    jobTitle: data.position,
+    commission: store.rates[data.positionId] || 0, // giữ mức hoa hồng tại thời điểm giới thiệu
+    status: "new",
+    createdAt: now,
+    updatedAt: now,
+  });
+  ctvSave(store);
+  return ctv;
 }
 
 form.addEventListener("submit", (e) => {
@@ -138,18 +160,25 @@ form.addEventListener("submit", (e) => {
     fullname: form.fullname.value.trim(),
     email: form.email.value.trim(),
     phone: form.phone.value.trim(),
+    positionId: positionSelect.value,
     position: positionSelect.options[positionSelect.selectedIndex].text,
     cvFileName: cvInput.files[0].name,
   };
   console.log("Hồ sơ ứng tuyển:", data);
 
+  const refCode = refInput.value.trim();
+  const ctv = refCode ? saveReferral(data, refCode) : null;
+
   thankYouText.textContent =
     `Chào ${data.fullname}, chúng tôi đã nhận hồ sơ (${data.cvFileName}) ` +
     `cho vị trí ${data.position}. Bộ phận tuyển dụng sẽ liên hệ với bạn qua ` +
-    `email ${data.email} trong thời gian sớm nhất.`;
+    `email ${data.email} trong thời gian sớm nhất.` +
+    (ctv ? ` Hồ sơ được ghi nhận do cộng tác viên ${ctv.name} (${ctv.code}) giới thiệu.` : "");
 
   form.reset();
   cvName.textContent = "";
+  refInput.value = refFromUrl; // giữ mã CTV từ link cho hồ sơ tiếp theo
+  showRefName();
   form.hidden = true;
   thankYou.hidden = false;
   thankYou.scrollIntoView({ behavior: "smooth", block: "center" });

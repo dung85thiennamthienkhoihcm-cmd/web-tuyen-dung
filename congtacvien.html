@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cộng tác viên - Công ty ABC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="logo">Công ty ABC</a>
+      <nav class="nav">
+        <a href="index.html#trang-chu">Trang chủ</a>
+        <a href="index.html#vi-tri">Vị trí</a>
+        <a href="index.html#ung-tuyen">Ứng tuyển</a>
+        <a href="congtacvien.html" class="active">Cộng tác viên</a>
+        <a href="chamcong.html">Chấm công</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container">
+      <h2>Cộng tác viên giới thiệu ứng viên</h2>
+      <p class="intro">
+        Cộng tác viên gửi link giới thiệu (hoặc mã CTV) cho ứng viên. Khi ứng viên nộp hồ sơ có mã CTV
+        và <strong>được nhận việc</strong>, cộng tác viên được hưởng hoa hồng theo vị trí.
+      </p>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="tab-referrals" role="tab">Hồ sơ giới thiệu</button>
+        <button class="tab" data-tab="tab-ctv" role="tab">Cộng tác viên</button>
+        <button class="tab" data-tab="tab-rates" role="tab">Mức hoa hồng</button>
+        <button class="tab" data-tab="tab-summary" role="tab">Tổng hợp hoa hồng</button>
+      </div>
+
+      <!-- Tab 1: Hồ sơ được giới thiệu -->
+      <section id="tab-referrals" class="tab-panel">
+        <div class="toolbar">
+          <label>Cộng tác viên
+            <select id="ref-filter-ctv" class="ctv-filter"></select>
+          </label>
+          <label>Trạng thái
+            <select id="ref-filter-status"></select>
+          </label>
+        </div>
+        <p class="hint">Hoa hồng được ghi nhận khi chuyển hồ sơ sang “Đã nhận việc”; chuyển sang “Đã chi trả” khi đã thanh toán cho cộng tác viên.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày nộp</th>
+                <th>Ứng viên</th>
+                <th>Vị trí</th>
+                <th>Cộng tác viên</th>
+                <th>Hoa hồng</th>
+                <th>Trạng thái</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="referral-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 2: Danh sách cộng tác viên -->
+      <section id="tab-ctv" class="tab-panel" hidden>
+        <form id="ctv-form" class="card-form">
+          <h3 id="ctv-form-title">Đăng ký cộng tác viên</h3>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ctv-name">Họ và tên *</label>
+              <input type="text" id="ctv-name" required>
+            </div>
+            <div class="field">
+              <label for="ctv-phone">Số điện thoại *</label>
+              <input type="tel" id="ctv-phone" placeholder="0901234567" required>
+            </div>
+            <div class="field">
+              <label for="ctv-bank">Tài khoản nhận tiền</label>
+              <input type="text" id="ctv-bank" placeholder="STK - Ngân hàng">
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu</button>
+            <button type="button" id="ctv-cancel" class="btn btn-outline" hidden>Hủy</button>
+          </div>
+          <p class="hint">Mã CTV được tạo tự động (CTV001, CTV002, ...).</p>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã CTV</th>
+                <th>Họ tên</th>
+                <th>Điện thoại</th>
+                <th>Tài khoản</th>
+                <th>Link giới thiệu</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="ctv-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 3: Mức hoa hồng theo vị trí -->
+      <section id="tab-rates" class="tab-panel" hidden>
+        <form id="rates-form" class="card-form">
+          <h3>Hoa hồng cho mỗi ứng viên được nhận việc</h3>
+          <div id="rates-fields"></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Lưu mức hoa hồng</button>
+          </div>
+          <p class="hint" id="rates-note">Mức mới chỉ áp dụng cho hồ sơ nộp sau khi lưu; hồ sơ đã nộp giữ mức hoa hồng cũ.</p>
+        </form>
+      </section>
+
+      <!-- Tab 4: Tổng hợp theo cộng tác viên -->
+      <section id="tab-summary" class="tab-panel" hidden>
+        <div class="stats" id="summary-stats"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cộng tác viên</th>
+                <th>Đã giới thiệu</th>
+                <th>Được nhận</th>
+                <th>Chờ chi trả</th>
+                <th>Đã chi trả</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="summary-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; 2026 Công ty ABC. Mọi quyền được bảo lưu.</p>
+    </div>
+  </footer>
+
+  <script src="jobs.js"></script>
+  <script src="ctv-store.js"></script>
+  <script src="congtacvien.js"></script>
+</body>
+</html>

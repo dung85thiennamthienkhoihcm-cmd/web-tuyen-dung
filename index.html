@@ -14,6 +14,7 @@
         <a href="#trang-chu">Trang chủ</a>
         <a href="#vi-tri">Vị trí</a>
         <a href="#ung-tuyen">Ứng tuyển</a>
+        <a href="congtacvien.html">Cộng tác viên</a>
         <a href="chamcong.html">Chấm công</a>
       </nav>
     </div>
@@ -82,6 +83,13 @@
             <small class="error"></small>
           </div>
 
+          <div class="field">
+            <label for="ref-code">Mã cộng tác viên giới thiệu (nếu có)</label>
+            <input type="text" id="ref-code" name="ref-code" placeholder="VD: CTV001" autocomplete="off">
+            <small class="hint" id="ref-name"></small>
+            <small class="error"></small>
+          </div>
+
           <button type="submit" class="btn btn-primary btn-block">Gửi hồ sơ</button>
         </form>
 
@@ -100,6 +108,8 @@
     </div>
   </footer>
 
+  <script src="jobs.js"></script>
+  <script src="ctv-store.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

@@ -540,3 +540,84 @@ td.empty {
     padding: 20px;
   }
 }
+
+/* ===== Cộng tác viên ===== */
+.intro {
+  max-width: 720px;
+  margin: -16px auto 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.job-meta .job-bonus {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.money {
+  font-weight: 600;
+  color: var(--success);
+  white-space: nowrap;
+}
+
+.money-muted {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status-select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-family: inherit;
+  background: #fff;
+  margin-right: 6px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.stat {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #fff;
+}
+
+.stat span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.stat strong {
+  font-size: 1.3rem;
+  color: var(--primary);
+}
+
+.rate-row {
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  align-items: center;
+  gap: 12px;
+}
+
+.rate-row label {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .rate-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .intro {
+    margin-top: -8px;
+  }
+}
