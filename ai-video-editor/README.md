@@ -1,0 +1,49 @@
+# AI Video Editor Pro
+
+Ứng dụng dựng video bất động sản theo video mẫu, chạy trên máy tính cá nhân. Không dùng dịch vụ trả phí, không gửi video ra ngoài.
+
+Hiện mới có phần nền tảng và quản lý tư liệu. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+## Cài đặt
+
+Cần Python 3.12+, Node.js 22+ và FFmpeg.
+
+- Windows: `winget install Python.Python.3.12 OpenJS.NodeJS.LTS Gyan.FFmpeg`, rồi mở lại cửa sổ lệnh
+- macOS: `brew install python@3.12 node ffmpeg`
+- Ubuntu: `sudo apt install python3 python3-venv nodejs npm ffmpeg` (kiểm tra lại phiên bản Python và Node)
+
+## Chạy
+
+```
+cd ai-video-editor
+python start.py
+```
+
+Lần đầu lệnh này cần mạng để tải thư viện. Sau đó mở http://localhost:8000.
+
+## Dữ liệu
+
+Mọi thứ nằm trong `ai-video-editor/data/` (không đưa lên Git). Video gốc được đặt chỉ-đọc và không bao giờ bị sửa; ứng dụng chỉ tạo thêm ảnh đại diện và bản xem thử. Xóa video hoặc dự án trong ứng dụng là xóa hẳn các file đó khỏi `data/`. Sao lưu: tắt ứng dụng rồi chép thư mục `data/`.
+
+## Tùy chỉnh (biến môi trường)
+
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `AVE_DATA_DIR` | `data/` | Nơi lưu dữ liệu |
+| `AVE_MAX_UPLOAD_GB` | `10` | Dung lượng tối đa mỗi video |
+| `AVE_PORT` | `8000` | Cổng |
+| `AVE_HOST` | `127.0.0.1` | Đặt `0.0.0.0` để mở từ điện thoại cùng Wi-Fi |
+| `AVE_ALLOWED_HOSTS` | trống | Địa chỉ IP của máy tính khi mở từ điện thoại, ví dụ `192.168.1.10` |
+
+Ứng dụng chưa có đăng nhập: khi đặt `AVE_HOST=0.0.0.0`, ai cùng mạng cũng xem và xóa được video. Chỉ dùng ở mạng nhà tin cậy.
+
+## Phát triển
+
+```
+.venv/bin/pip install -r backend/requirements-dev.txt
+cd backend && ../.venv/bin/pytest
+cd backend && ../.venv/bin/uvicorn app.main:create_app --factory --reload
+cd frontend && npm run dev
+```
+
+Trên Windows thay `.venv/bin/` bằng `.venv\Scripts\`.
