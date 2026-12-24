@@ -2,7 +2,7 @@
 export const RATE = 16000;
 const HOP = RATE / 50; // 20 ms
 
-export interface Word { text: string; start: number; end: number }
+export interface Word { text: string; start: number; end: number; hot?: boolean } // hot: từ khóa, tô màu nhấn
 export interface Piece { start: number; end: number; voiced: boolean[] } // giây; voiced: mỗi ô 20 ms
 
 export function split(audio: Float32Array): Piece[] {

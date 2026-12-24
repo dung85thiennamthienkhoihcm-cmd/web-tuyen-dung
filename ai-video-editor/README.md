@@ -52,9 +52,11 @@ Khung "Nhắn để sửa" nằm trong trang Dựng video. Gõ có dấu hoặc 
 
 Đụng tới giá, số liệu, pháp lý, hoặc cắt mất lời nói thì ứng dụng hỏi lại trước. Câu nào không hiểu thì ứng dụng nói rõ và không sửa gì. Chat dùng bộ luật tiếng Việt viết sẵn, không phải mô hình AI trò chuyện, nên không trả lời câu hỏi chung và không tự viết nội dung.
 
-## Trang thử trên điện thoại
+## Bản chạy ngay trên điện thoại
 
-`phone/` là trang web tĩnh để thử xem điện thoại có tự dựng video được không, không cần máy tính. Build: `cd phone && npm ci && npm run build`, rồi đặt nội dung `phone/dist/` lên một địa chỉ HTTPS. Bộ nghe tải từ Hugging Face về điện thoại; video không được gửi đi đâu. Dùng PhoWhisper của VinAI (BSD-3-Clause), Whisper (MIT), Mediabunny (MPL-2.0), Transformers.js (Apache-2.0), font Be Vietnam Pro (OFL).
+`phone/` là trang web tĩnh, dựng video ngay trong Safari hoặc Chrome trên điện thoại, không cần máy tính. Build: `cd phone && npm ci && npm test && npm run build`, rồi đặt nội dung `phone/dist/` lên một địa chỉ HTTPS. Mô hình tải từ Hugging Face về điện thoại (tới 270 MB lần đầu); video không được gửi đi đâu.
+
+Dùng PhoWhisper của VinAI (BSD-3-Clause), Whisper và CLIP (MIT), Mediabunny (MPL-2.0), Transformers.js (Apache-2.0), React (MIT), font Be Vietnam Pro (OFL).
 
 ## Dữ liệu
 

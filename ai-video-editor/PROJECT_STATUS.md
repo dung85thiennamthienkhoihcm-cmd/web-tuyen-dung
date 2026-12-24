@@ -75,15 +75,27 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Chưa có đăng nhập, chỉ hợp để chạy trên một máy.
 - Muốn dùng khi máy tính tắt thì cần máy chủ. Gói cloud miễn phí thường quá nhỏ cho xử lý video và có thể phát sinh phí; chưa bật dịch vụ nào.
 
-## Hướng chạy ngay trên điện thoại (đang thử)
+## Bản chạy ngay trên điện thoại (`phone/`)
 
-Người dùng dựng video chủ yếu trên vivo X200 Pro và iPhone 12, không muốn phụ thuộc máy tính. Bản máy tính giữ nguyên. Thư mục `phone/` là trang thử, chạy hoàn toàn trong trình duyệt: chọn clip, nghe lời nói, chèn chữ hiện từng từ, xuất MP4 Full HD, rồi chép bảng thông số để gửi lại.
+Hướng chính từ 24/12/2026: người dùng dựng video trên vivo X200 Pro và iPhone 12, không muốn phụ thuộc máy tính. Bản máy tính giữ nguyên.
 
-- Bộ nghe: PhoWhisper-base (182 MB) sai 11% số từ trên 8 câu FLEURS; Whisper base (77 MB) sai 36%; Whisper small khoảng 16% trên 5 câu.
+**Đo trên máy thật** bằng trang thử (một nhân CPU, bộ nghe đầy đủ, cả hai chạy trọn luồng):
+
+| | Clip | Nghe | Xuất Full HD |
+| --- | --- | --- | --- |
+| iPhone 12, Safari 26.6 | 10 giây, 720p 24 hình, H.264 | 14,7 giây | 4,2 giây |
+| vivo X200 Pro, Chrome 159 | 31,7 giây, 4K 60 hình, HEVC, 287 MB | 110,3 giây | 48,8 giây |
+
+**Bản đầu đã có:** chọn clip người dẫn và nhiều clip nhà; nghe lời nói; đoán loại cảnh; ghép cảnh theo lời nói (cùng quy tắc với bản máy tính); chữ hiện từng từ, từ khóa tô màu; sửa chữ, đổi hình từng câu, sửa loại cảnh; xem đúng khung sẽ xuất; xuất MP4 1080x1920 với tiếng gốc chép nguyên; nhớ phần phân tích và chỉnh sửa khi mở lại đúng clip.
+
+- Bộ nghe: PhoWhisper-base (182 MB) sai 11% số từ trên 8 câu FLEURS; Whisper base (77 MB) sai 36%.
 - PhoWhisper không có mốc từng từ: tách tiếng ở chỗ ngắt hơi rồi chia đều theo phần có tiếng. So với bản máy tính trên clip 27 giây: lệch giữa 0,08 giây, 90% dưới 0,24 giây.
-- Đã thử trên Chromium máy tính, một luồng CPU: clip 27 giây nghe 40 giây, xuất 8 giây. Bộ nhớ cao nhất khoảng 1,26 GB với bộ nghe đầy đủ, 0,83 GB với bản nhẹ (đo trên hai clip khác nhau). iPhone 12 có thể không đủ bộ nhớ.
-- Clip xoay 60 hình/giây ra đúng chiều, 30 hình/giây. Gói tiếng gốc được chép nguyên.
-- **Chưa thử trên điện thoại thật, Safari, HEVC hay HDR.** Kết quả trên hai máy của người dùng sẽ quyết định có viết tiếp bản này không.
+- Chạy nhiều nhân nhờ `sw.js` thêm header (GitHub Pages không cho đặt): trên máy thử 27 giây lời nói từ 40 giây còn 23 giây với 2 nhân. Lỗi thì tự chạy lại một nhân.
+- Nhận cảnh chỉ đọc khung chính của video, không giải mã cả clip.
+- Kiểm thử: 5 bài `npm test` cho ghép cảnh và chia từ; đi hết luồng trên Chromium cỡ iPhone với người dẫn thật, 5 clip nhà, dừng giữa chừng, xuất lại, tải lại trang.
+- **Bản này chưa chạy trên điện thoại thật.** Chưa thử HDR, clip nhà HEVC, hay nhiều clip nặng cùng lúc trên iPhone.
+
+Còn thiếu so với bản máy tính: kiểu chữ theo video mẫu, chữ sau lưng người, tránh mặt, hiệu ứng chuyển cảnh, cắt khoảng lặng, nhắn để sửa, dời thời điểm chữ. Chỉ dùng 90 giây đầu của lời dẫn; video ngang bị cắt hai bên cho vừa khung dọc.
 
 ## Quyết định kỹ thuật
 
