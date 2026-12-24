@@ -1,0 +1,18 @@
+{
+  "name": "ai-video-editor-phone",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "mediabunny": "^1.66.8"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

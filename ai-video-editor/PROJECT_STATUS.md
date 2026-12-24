@@ -75,6 +75,16 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Chưa có đăng nhập, chỉ hợp để chạy trên một máy.
 - Muốn dùng khi máy tính tắt thì cần máy chủ. Gói cloud miễn phí thường quá nhỏ cho xử lý video và có thể phát sinh phí; chưa bật dịch vụ nào.
 
+## Hướng chạy ngay trên điện thoại (đang thử)
+
+Người dùng dựng video chủ yếu trên vivo X200 Pro và iPhone 12, không muốn phụ thuộc máy tính. Bản máy tính giữ nguyên. Thư mục `phone/` là trang thử, chạy hoàn toàn trong trình duyệt: chọn clip, nghe lời nói, chèn chữ hiện từng từ, xuất MP4 Full HD, rồi chép bảng thông số để gửi lại.
+
+- Bộ nghe: PhoWhisper-base (182 MB) sai 11% số từ trên 8 câu FLEURS; Whisper base (77 MB) sai 36%; Whisper small khoảng 16% trên 5 câu.
+- PhoWhisper không có mốc từng từ: tách tiếng ở chỗ ngắt hơi rồi chia đều theo phần có tiếng. So với bản máy tính trên clip 27 giây: lệch giữa 0,08 giây, 90% dưới 0,24 giây.
+- Đã thử trên Chromium máy tính, một luồng CPU: clip 27 giây nghe 40 giây, xuất 8 giây. Bộ nhớ cao nhất khoảng 1,26 GB với bộ nghe đầy đủ, 0,83 GB với bản nhẹ (đo trên hai clip khác nhau). iPhone 12 có thể không đủ bộ nhớ.
+- Clip xoay 60 hình/giây ra đúng chiều, 30 hình/giây. Gói tiếng gốc được chép nguyên.
+- **Chưa thử trên điện thoại thật, Safari, HEVC hay HDR.** Kết quả trên hai máy của người dùng sẽ quyết định có viết tiếp bản này không.
+
 ## Quyết định kỹ thuật
 
 - OCR: các mô hình chính thức của PaddleOCR thiếu nhiều chữ có dấu tiếng Việt. Trên 60 dòng thử, mô hình tinh chỉnh tiếng Việt đúng 48 dòng (không tính khoảng trắng), Tesseract 29. Vì vậy: mô hình gốc đọc trước, video có chữ tiếng Việt thì đọc lại bằng bản tinh chỉnh.

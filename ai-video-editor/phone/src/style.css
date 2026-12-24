@@ -1,0 +1,25 @@
+@font-face { font-family: "Chu video"; src: url("/chu.ttf"); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f5f4; color: #1c1917; font: 17px/1.5 system-ui, sans-serif; }
+main { max-width: 36rem; margin: 0 auto; padding: 1.25rem 1rem calc(2rem + env(safe-area-inset-bottom)); }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 .5rem; }
+h2 { font-size: 1.15rem; margin: 0; }
+h3 { font-size: 1rem; margin: 1.25rem 0 0; }
+p { margin: .5rem 0; overflow-wrap: anywhere; }
+section { background: #fff; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+fieldset { border: 0; padding: 0; margin: .75rem 0; }
+legend { font-weight: 600; padding: 0; }
+fieldset label { display: flex; gap: .6rem; padding: .6rem 0; }
+input[type=radio] { accent-color: #115e59; width: 1.25rem; height: 1.25rem; flex: none; margin-top: .15rem; }
+.button { display: flex; align-items: center; justify-content: center; position: relative; width: 100%; min-height: 3rem; border: 0; border-radius: 8px;
+  background: #115e59; color: #fff; font: inherit; font-weight: 600; margin-top: .75rem; }
+.button:disabled { opacity: .5; }
+.button.quiet { background: #e7e5e4; color: #1c1917; }
+.button input { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.button:focus-within, :focus-visible { outline: 3px solid #0d9488; outline-offset: 2px; }
+progress { width: 100%; height: .75rem; accent-color: #115e59; }
+video { width: 100%; max-height: 75vh; background: #000; border-radius: 8px; margin-top: .75rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; margin: .75rem 0 0; }
+.note { background: #fef3c7; border-radius: 8px; padding: .75rem 1rem; }
+.error { color: #991b1b; }
+.error:empty, #info:empty, #stage:empty { display: none; }
