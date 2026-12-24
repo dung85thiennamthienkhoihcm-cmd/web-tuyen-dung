@@ -115,7 +115,7 @@ export function plan(list: Phrase[], scenes: Scene[], choices: Record<string, st
     if (chosen) return row("Bạn chọn cảnh này", cover(start, end, [chosen], true));
     if (!isPlace(topic)) return row(WHY[topic]);
     const labels: Label[] = NEAR[topic] ?? [topic];
-    let usable = scenes.filter((s) => labels.includes(s.label) && left(s) >= SHORTEST);
+    let usable = scenes.filter((s) => labels.includes(s.label) && left(s) >= (s.sure ? 0.6 : SHORTEST)); // cảnh đúng dù ngắn vẫn hơn cảnh đoán mò
     if (usable.some((s) => s.sure)) usable = usable.filter((s) => s.sure); // chưa chắc chỉ dùng khi không còn gì khác
     usable.sort((a, b) => labels.indexOf(a.label) - labels.indexOf(b.label) || +reserved.has(a.id) - +reserved.has(b.id) || +used.has(a.id) - +used.has(b.id) || b.quality - a.quality);
     const name = LABELS[topic].toLowerCase();

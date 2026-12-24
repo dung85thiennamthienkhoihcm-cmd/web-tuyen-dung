@@ -88,14 +88,17 @@ Hướng chính từ 24/12/2026: người dùng dựng video trên vivo X200 Pro
 
 **Bản đầu đã có:** chọn clip người dẫn và nhiều clip nhà; nghe lời nói; đoán loại cảnh; ghép cảnh theo lời nói (cùng quy tắc với bản máy tính); chữ hiện từng từ, từ khóa tô màu; sửa chữ, đổi hình từng câu, sửa loại cảnh; xem đúng khung sẽ xuất; xuất MP4 1080x1920 với tiếng gốc chép nguyên; nhớ phần phân tích và chỉnh sửa khi mở lại đúng clip.
 
+**Kiểu chữ theo video mẫu:** ba kiểu lấy số đo font, cỡ, giãn chữ, màu, viền, độ cao, hiệu ứng vào và tỷ lệ lia nhòe từ ba video TikTok người dùng gửi, cộng một kiểu cơ bản. Chỗ khác số đo: thêm bóng nhẹ để đọc được trên nền sáng, bớt khít chữ ở mẫu 1 và 2 vì dấu tiếng Việt, số từ mỗi cụm tăng lên, từ khóa của mẫu 2 đổi sang màu vàng cũng đo được trong video đó, từ khóa của mẫu 3 tăng cỡ. Phân tích video mẫu mới vẫn phải làm trên máy tính.
+
+- Tránh mặt: YuNet tìm mặt khoảng mỗi giây một lần; chữ dời xuống dưới cằm, hết chỗ thì lên trên đầu. Mặt quá to, chiếm gần hết khung, thì không có chỗ né.
 - Bộ nghe: PhoWhisper-base (182 MB) sai 11% số từ trên 8 câu FLEURS; Whisper base (77 MB) sai 36%.
 - PhoWhisper không có mốc từng từ: tách tiếng ở chỗ ngắt hơi rồi chia đều theo phần có tiếng. So với bản máy tính trên clip 27 giây: lệch giữa 0,08 giây, 90% dưới 0,24 giây.
 - Chạy nhiều nhân nhờ `sw.js` thêm header (GitHub Pages không cho đặt): trên máy thử 27 giây lời nói từ 40 giây còn 23 giây với 2 nhân. Lỗi thì tự chạy lại một nhân.
 - Nhận cảnh chỉ đọc khung chính của video, không giải mã cả clip.
-- Kiểm thử: 5 bài `npm test` cho ghép cảnh và chia từ; đi hết luồng trên Chromium cỡ iPhone với người dẫn thật, 5 clip nhà, dừng giữa chừng, xuất lại, tải lại trang.
+- Kiểm thử: 6 bài `npm test` cho ghép cảnh, chia từ, vị trí chữ; đi hết luồng trên Chromium cỡ iPhone với người dẫn thật, 5 clip nhà, dừng giữa chừng, xuất lại, tải lại trang.
 - **Bản này chưa chạy trên điện thoại thật.** Chưa thử HDR, clip nhà HEVC, hay nhiều clip nặng cùng lúc trên iPhone.
 
-Còn thiếu so với bản máy tính: kiểu chữ theo video mẫu, chữ sau lưng người, tránh mặt, hiệu ứng chuyển cảnh, cắt khoảng lặng, nhắn để sửa, dời thời điểm chữ. Chỉ dùng 90 giây đầu của lời dẫn; video ngang bị cắt hai bên cho vừa khung dọc.
+Còn thiếu so với bản máy tính: phân tích video mẫu mới, chữ sau lưng người, cắt khoảng lặng, nhắn để sửa, dời thời điểm chữ. Chỉ dùng 90 giây đầu của lời dẫn; video ngang bị cắt hai bên cho vừa khung dọc.
 
 ## Quyết định kỹ thuật
 

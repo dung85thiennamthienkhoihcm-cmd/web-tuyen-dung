@@ -54,10 +54,10 @@ export function timed(text: string, piece: Piece): Word[] {
   return words.map((w, i) => ({ text: w, start: at(i), end: i + 1 < words.length ? at(i + 1) : piece.end }));
 }
 
-/** Cụm chữ hiện cùng lúc: tối đa 4 từ, không vắt qua chỗ nghỉ. */
-export function captions(sentences: Word[][]): Word[][] {
+/** Cụm chữ hiện cùng lúc, không vắt qua chỗ nghỉ. */
+export function captions(sentences: Word[][], most = 4): Word[][] {
   return sentences.flatMap((words) => {
-    const rows = Math.ceil(words.length / 4);
+    const rows = Math.ceil(words.length / most);
     return Array.from({ length: rows }, (_, i) => words.slice(Math.round((i * words.length) / rows), Math.round(((i + 1) * words.length) / rows)));
   }).filter((c) => c.length);
 }

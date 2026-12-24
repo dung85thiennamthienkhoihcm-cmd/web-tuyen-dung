@@ -4,10 +4,11 @@ import {
   VideoSampleSource, type InputAudioTrack, type InputVideoTrack,
 } from "mediabunny";
 import { LABELS, type Label, type Scene, type Shot } from "./plan.ts";
-import { RATE, type Word } from "./speech.ts";
+import { RATE } from "./speech.ts";
+import { drawLine, fonts, HEIGHT, whip, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
 
 export const LIMIT = 90; // giây lời dẫn
-export const WIDTH = 1080, HEIGHT = 1920, FPS = 30;
+const FPS = 30;
 export interface Clip { id: string; name: string; video: InputVideoTrack; audio: InputAudioTrack | null; first: number; duration: number; width: number; height: number; summary: string }
 
 export async function open(file: File): Promise<Clip> {
@@ -58,20 +59,36 @@ export async function sound(clip: Clip, end: number): Promise<Float32Array> {
 
 // ---------- Cảnh nhà ----------
 
-export interface Look { time: number; image: Float32Array; tiny: number[]; sharp: number; thumb: string }
-const MEAN = [0.48145466, 0.4578275, 0.40821073], STD = [0.26862954, 0.26130258, 0.27577711];
+export interface Look { time: number; image: Uint8ClampedArray; tiny: number[]; sharp: number; thumb: string }
 const canvasOf = (w: number, h: number) => new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
 
-/** Lấy khoảng một khung mỗi giây. Chỉ đọc khung chính của video, không phải giải mã cả clip 4K. */
-export async function looks(clip: Clip): Promise<Look[]> {
-  const packets = new EncodedPacketSink(clip.video), times: number[] = [];
-  const step = Math.max(0.9, clip.duration / 90);
-  for (let p = await packets.getFirstKeyPacket(); p; p = await packets.getNextKeyPacket(p)) {
+/** Khoảng một mốc mỗi giây, trúng khung chính của video để không phải giải mã cả clip 4K. */
+async function moments(clip: Clip, end: number): Promise<number[]> {
+  const packets = new EncodedPacketSink(clip.video), times: number[] = [], step = Math.max(0.9, end / 90);
+  for (let p = await packets.getFirstKeyPacket(); p && p.timestamp < end; p = await packets.getNextKeyPacket(p)) {
     if (p.timestamp < 0) continue;
     if (times.length) while (p.timestamp - times.at(-1)! > step * 1.6) times.push(times.at(-1)! + step); // khung chính quá thưa: lấy thêm ở giữa
     if (!times.length || p.timestamp - times.at(-1)! >= step) times.push(p.timestamp);
   }
-  while (clip.duration - times.at(-1)! > step * 1.6) times.push(times.at(-1)! + step);
+  while (end - times.at(-1)! > step * 1.6) times.push(times.at(-1)! + step);
+  return times;
+}
+
+export const FACE_W = 360, FACE_H = 640;
+/** Khung người dẫn thu nhỏ, đã cắt đúng như bản xuất, để tìm mặt. */
+export async function portraits(clip: Clip, end: number): Promise<{ time: number; image: Uint8ClampedArray }[]> {
+  const g = canvasOf(FACE_W, FACE_H), found = [];
+  for await (const sample of new VideoSampleSink(clip.video).samplesAtTimestamps(await moments(clip, end))) {
+    if (!sample) continue;
+    fill(g, sample, clip, FACE_W, FACE_H);
+    found.push({ time: sample.timestamp, image: g.getImageData(0, 0, FACE_W, FACE_H).data });
+    sample.close();
+  }
+  return found;
+}
+
+export async function looks(clip: Clip): Promise<Look[]> {
+  const times = await moments(clip, clip.duration);
   const square = canvasOf(224, 224), tiny = canvasOf(18, 32);
   const small = document.createElement("canvas");
   small.height = 160;
@@ -85,9 +102,8 @@ export async function looks(clip: Clip): Promise<Look[]> {
     sample.draw(s, 0, 0, small.width, small.height);
     const time = sample.timestamp;
     sample.close();
-    const px = square.getImageData(0, 0, 224, 224).data, image = new Float32Array(3 * 224 * 224);
-    for (let i = 0; i < 224 * 224; i++) for (let c = 0; c < 3; c++) image[c * 224 * 224 + i] = (px[i * 4 + c] / 255 - MEAN[c]) / STD[c];
-    found.push({ time, image, tiny: gray(tiny.getImageData(0, 0, 18, 32).data), sharp: sharpness(gray(px), 224), thumb: small.toDataURL("image/jpeg", 0.6) });
+    const image = square.getImageData(0, 0, 224, 224).data;
+    found.push({ time, image, tiny: gray(tiny.getImageData(0, 0, 18, 32).data), sharp: sharpness(gray(image), 224), thumb: small.toDataURL("image/jpeg", 0.6) });
   }
   return found;
 }
@@ -131,65 +147,41 @@ export async function toScenes(clip: Clip, frames: Look[], chances: number[][]):
   const bounds = [clip.first];
   for (const a of starts.slice(1)) bounds.push(await border(clip, frames[a - 1].time, frames[a].time));
   bounds.push(clip.duration);
-  return starts.map((a, n) => {
+  return starts.map((a, n): Scene => {
     const b = starts[n + 1] ?? frames.length, m = mean(a, b), top = best(m);
     const steady = Math.exp(-change.slice(a + 1, b).reduce((x, y) => x + y, 0) / Math.max(1, b - a - 1) / 25);
     const crisp = Math.min(1, frames.slice(a, b).reduce((x, f) => x + f.sharp, 0) / (b - a) / 7);
     const from = bounds[n] + (n ? 0.1 : 0); // chừa 0,1 giây để không dính khung của cảnh bên cạnh
     return { id: `${clip.id}/${n}`, clip: clip.id, start: from, end: Math.max(from + 0.1, bounds[n + 1] - 0.1), label: m[top] >= 0.45 ? kinds[top] : "other",
       sure: m[top] >= 0.6, quality: (steady + crisp) / 2, thumb: frames[(a + b) >> 1].thumb };
-  });
+  }).filter((s) => s.end - s.start >= 0.5);
 }
 
 // ---------- Vẽ và xuất ----------
 
-type Pen = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-export interface Style { color: string } // màu từ khóa
-
 /** Phủ kín khung dọc, cắt bớt hai bên hoặc trên dưới. */
-function fill(g: Pen, sample: VideoSample, clip: Clip) {
-  const scale = Math.max(WIDTH / clip.width, HEIGHT / clip.height), w = WIDTH / scale, h = HEIGHT / scale;
-  sample.draw(g, (clip.width - w) / 2, (clip.height - h) / 2, w, h, 0, 0, WIDTH, HEIGHT);
+function fill(g: Pen, sample: VideoSample, clip: Clip, width = WIDTH, height = HEIGHT) {
+  const scale = Math.max(width / clip.width, height / clip.height), w = width / scale, h = height / scale;
+  sample.draw(g, (clip.width - w) / 2, (clip.height - h) / 2, w, h, 0, 0, width, height);
 }
 
-function caption(g: Pen, rows: Word[][], t: number, look: Style) {
-  const now = rows.find((c, i) => t >= c[0].start && t < Math.min(c.at(-1)!.end + 0.3, rows[i + 1]?.[0].start ?? Infinity));
-  if (!now) return;
-  let size = 88;
-  g.font = `${size}px "Chu video"`;
-  const wide = g.measureText(now.map((w) => w.text).join(" ")).width;
-  if (wide > 860) g.font = `${(size *= 860 / wide)}px "Chu video"`;
-  const space = g.measureText(" ").width;
-  let x = (WIDTH - Math.min(wide, 860)) / 2;
-  g.textBaseline = "middle";
-  g.shadowColor = "rgba(0,0,0,.65)";
-  g.shadowBlur = size * 0.25;
-  g.shadowOffsetY = size * 0.05;
-  for (const w of now) {
-    if (t < w.start) break;
-    g.fillStyle = w.hot ? look.color : "#fff";
-    g.fillText(w.text, x, HEIGHT * 0.68);
-    x += g.measureText(w.text).width + space;
-  }
-  g.shadowColor = "transparent";
-}
 const inside = (clip: Clip, t: number) => Math.min(Math.max(t, clip.first), clip.duration - 0.02);
-export const ready = () => document.fonts.load('80px "Chu video"', "ệ");
 
 /** Vẽ đúng khung hình sẽ có trong bản xuất. */
-export async function still(g: CanvasRenderingContext2D, clips: Map<string, Clip>, shots: Shot[], rows: Word[][], look: Style, t: number) {
+export async function still(g: CanvasRenderingContext2D, clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, t: number) {
   const shot = shots.find((s) => t < s.end) ?? shots.at(-1)!, clip = clips.get(shot.source)!;
-  await ready();
+  await fonts(style);
   const sample = await new VideoSampleSink(clip.video).getSample(inside(clip, shot.from + t - shot.start));
   if (!sample) return;
   fill(g, sample, clip);
   sample.close();
-  caption(g, rows, t, look);
+  whip(g, whips(shots, style.whip), t);
+  drawLine(g, lines, t, style);
 }
 
-export async function make(clips: Map<string, Clip>, shots: Shot[], rows: Word[][], look: Style, stop: AbortSignal, progress: (value: number) => void): Promise<File> {
-  await ready();
-  const voice = clips.get("presenter")!, duration = shots.at(-1)!.end;
+export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, stop: AbortSignal, progress: (value: number) => void): Promise<File> {
+  await fonts(style);
+  const voice = clips.get("presenter")!, duration = shots.at(-1)!.end, cuts = whips(shots, style.whip);
   const canvas = new OffscreenCanvas(WIDTH, HEIGHT), g = canvas.getContext("2d", { alpha: false })!;
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
   const video = new VideoSampleSource({ codec: "avc", bitrate: 10e6, keyFrameInterval: 2 }), audio = await audioSource(voice.audio!);
@@ -203,7 +195,7 @@ export async function make(clips: Map<string, Clip>, shots: Shot[], rows: Word[]
       let slot = a;
       for await (const sample of new VideoSampleSink(clip.video).samplesAtTimestamps(times)) {
         if (stop.aborted) { sample?.close(); throw new DOMException("Đã dừng.", "AbortError"); }
-        if (sample) { fill(g, sample, clip); sample.close(); caption(g, rows, slot / FPS, look); }
+        if (sample) { fill(g, sample, clip); sample.close(); whip(g, cuts, slot / FPS); drawLine(g, lines, slot / FPS, style); }
         const frame = new VideoSample(canvas, { timestamp: slot / FPS, duration: 1 / FPS });
         await video.add(frame);
         frame.close();

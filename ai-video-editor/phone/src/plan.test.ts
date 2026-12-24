@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { phrases, plan, rewrite, type Label, type Scene } from "./plan.ts";
 import { captions, split, timed, type Word } from "./speech.ts";
+import { arrange, STYLES, whips, type Face } from "./style.ts";
 
 let clock = 0;
 const say = (text: string): Word[] => text.split(" ").map((t) => ({ text: t, start: clock, end: (clock += 0.3) }));
@@ -38,6 +39,8 @@ test("lựa chọn của người dùng thắng; cảnh chưa chắc chỉ dùng
   assert.equal(at("phòng khách").shots[0].scene, "b");
   assert.equal(at("bếp").shots[0].source, "presenter");
   assert.equal(at("giá").shots[0].scene, "c");
+  const short = plan(list, [scene("ngan", "kitchen", 0, 0.8), scene("sai", "kitchen", 0, 6, false)], {}, clock).find((r) => r.id === id("bếp"))!;
+  assert.deepEqual(short.shots.map((s) => s.scene), ["ngan", undefined]);
   assert.match(plan(list, scenes, {}, clock).find((r) => r.id === id("bếp"))!.reason, /chưa chắc/);
 });
 
@@ -59,4 +62,18 @@ test("tách tiếng ở chỗ nghỉ, không mất phần có tiếng", () => {
   assert.ok(Math.abs(words[0].start - 1) < 0.1 && words.every((w, i) => !i || w.start > words[i - 1].start));
   assert.deepEqual(captions([words]).map((c) => c.length), [3, 2]);
   assert.equal(split(new Float32Array(16000)).length, 0);
+});
+
+test("chữ né mặt người dẫn, vẫn trong vùng an toàn, và không né khi đang chiếu cảnh nhà", () => {
+  const list = talk(...LINES), rows = plan(list, [scene("a", "facade"), scene("c", "living")], {}, clock), shots = rows.flatMap((r) => r.shots);
+  const faces: Face[] = Array.from({ length: Math.ceil(clock) + 1 }, (_, time) => ({ time, box: [0.3, 0.42, 0.7, 0.62] }));
+  for (const style of Object.values(STYLES)) for (const move of [-0.3, 0, 0.3]) for (const line of arrange(list.map((p) => p.words), shots, faces, style, move)) {
+    const half = (line.words.some((w) => w.hot) ? Math.max(style.accent.size, style.main.size) : style.main.size) * 0.6;
+    assert.ok(line.y - half >= 0.09 - 1e-9 && line.y + half <= 0.8 + 1e-9);
+    const person = shots.some((s) => s.source === "presenter" && s.start < line.end && s.end > line.words[0].start);
+    if (person) assert.ok(line.y - half >= 0.62 || line.y + half <= 0.42);
+    else if (move === 0) assert.ok(Math.abs(line.y - Math.min(style.y, 0.8 - half)) < 1e-9);
+  }
+  assert.equal(whips(shots, 1).length, shots.slice(1).filter((s, i) => s.source !== shots[i].source).length);
+  assert.equal(whips(shots, 0).length, 0);
 });

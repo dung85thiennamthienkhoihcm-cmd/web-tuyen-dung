@@ -1,4 +1,10 @@
-@font-face { font-family: "Chu video"; src: url("/chu.ttf"); }
+@font-face { font-family: "Inter"; src: url("/chu-inter.woff2"); }
+@font-face { font-family: "Inter nghieng"; src: url("/chu-inter-nghieng.woff2"); }
+@font-face { font-family: "Roboto nghieng"; src: url("/chu-roboto-nghieng.woff2"); }
+@font-face { font-family: "Serif nghieng"; src: url("/chu-serif-nghieng.woff2"); }
+@font-face { font-family: "Montserrat"; src: url("/chu-montserrat.woff2"); }
+@font-face { font-family: "Playfair"; src: url("/chu-playfair.woff2"); }
+@font-face { font-family: "Be Vietnam"; src: url("/chu-bevietnam.woff2"); }
 * { box-sizing: border-box; }
 body { margin: 0; background: #f5f5f4; color: #1c1917; font: 17px/1.5 system-ui, sans-serif; }
 main { max-width: 36rem; margin: 0 auto; padding: 1.25rem 1rem calc(2rem + env(safe-area-inset-bottom)); }
@@ -13,6 +19,9 @@ legend { font-weight: 600; padding: 0; }
 input[type=radio] { accent-color: #115e59; width: 1.25rem; height: 1.25rem; flex: none; margin: .15rem 0 0; }
 summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; margin-top: .5rem; }
 canvas { display: block; width: min(100%, 15rem); margin: .75rem auto; background: #000; border-radius: 8px; }
+.pick { display: block; margin-top: .75rem; font-weight: 600; }
+.pick select { font-weight: 400; }
+input[type=range] { width: 100%; min-height: 2.75rem; accent-color: #115e59; display: block; }
 .colors { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .colors label { display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; }
 .colors input { margin: 0; }

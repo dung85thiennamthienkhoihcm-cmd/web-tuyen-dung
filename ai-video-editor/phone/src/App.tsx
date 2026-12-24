@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ModelName } from "./ai.ts";
+import type { Box, ModelName } from "./ai.ts";
 import { device, interrupted, lines, note, recall, remember, step } from "./log.ts";
-import { LIMIT, looks, make, open, sound, still, toScenes, HEIGHT, WIDTH, type Clip } from "./movie.ts";
+import { FACE_H, FACE_W, LIMIT, looks, make, open, portraits, sound, still, toScenes, type Clip } from "./movie.ts";
 import { LABELS, phrases, plan, rewrite, type Label, type Phrase, type Scene } from "./plan.ts";
 import { run } from "./run.ts";
-import { captions, type Word } from "./speech.ts";
+import type { Word } from "./speech.ts";
+import { arrange, HEIGHT, STYLES, WIDTH, type Face, type Line as Caption, type Style, type StyleName } from "./style.ts";
 
-const COLORS = { "#ffd60a": "Vàng", "#ff9f0a": "Cam", "#5eead4": "Xanh ngọc", "#ffffff": "Trắng" };
+const COLORS = { "": "Theo kiểu", "#ffd60a": "Vàng", "#ff9f0a": "Cam", "#5eead4": "Xanh ngọc", "#ffffff": "Trắng" };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 interface Work { label: string; value: number }
-interface Saved { phrases: Phrase[]; choices: Record<string, string> }
+interface Saved { phrases: Phrase[]; choices: Record<string, string>; faces?: Face[]; look?: Look }
+interface Look { style: StyleName; color: string; move: number }
 
 export function App() {
   const [person, setPerson] = useState<Clip | null>(null);
@@ -18,7 +20,8 @@ export function App() {
   const [text, setText] = useState<Phrase[]>([]);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
-  const [color, setColor] = useState("#ffd60a");
+  const [faces, setFaces] = useState<Face[] | null>(null);
+  const [look, setLook] = useState<Look>({ style: "m1", color: "", move: 0 });
   const [work, setWork] = useState<Work | null>(null);
   const [error, setError] = useState("");
   const [at, setAt] = useState(0);
@@ -28,15 +31,19 @@ export function App() {
   useEffect(() => {
     device().then((ok) => ok || setError("Trình duyệt này không xuất được video. Hãy mở bằng Safari (iPhone) hoặc Chrome (Android) bản mới, không mở trong Zalo hay Facebook."));
   }, []);
-  useEffect(() => { if (person && text.length) remember(person.id, { phrases: text, choices } satisfies Saved); }, [person, text, choices]);
+  useEffect(() => { if (person && text.length) remember(person.id, { phrases: text, choices, faces: faces ?? undefined, look } satisfies Saved); }, [person, text, choices, faces, look]);
   // Đổi bất cứ thứ gì thì video đã xuất không còn đúng.
-  useEffect(() => setMade((old) => { if (old) URL.revokeObjectURL(old.url); return null; }), [person, text, scenes, choices, color]);
+  useEffect(() => setMade((old) => { if (old) URL.revokeObjectURL(old.url); return null; }), [person, text, scenes, choices, faces, look]);
 
   const length = person ? Math.min(LIMIT, person.duration) : 0;
   const clips = useMemo(() => new Map([...(person ? [["presenter", person] as const] : []), ...house.map((c) => [c.id, c] as const)]), [person, house]);
   const rows = useMemo(() => plan(text, scenes, choices, length), [text, scenes, choices, length]);
   const shots = useMemo(() => rows.flatMap((r) => r.shots), [rows]);
-  const subtitles = useMemo(() => captions(text.map((p) => p.words)), [text]);
+  const style = useMemo<Style>(() => {
+    const base = STYLES[look.style];
+    return look.color ? { ...base, accent: { ...base.accent, color: look.color } } : base;
+  }, [look]);
+  const subtitles = useMemo(() => arrange(text.map((p) => p.words), shots, faces ?? [], style, look.move), [text, shots, faces, style, look.move]);
 
   /** Chạy một việc dài: giữ màn hình sáng, cho dừng, báo lỗi rõ ràng. */
   async function long(task: (signal: AbortSignal) => Promise<void>) {
@@ -67,6 +74,8 @@ export function App() {
     setPerson(clip);
     setText(old?.phrases ?? []);
     setChoices(old?.choices ?? {});
+    setFaces(old?.faces ?? null);
+    if (old?.look) setLook(old.look);
     setAt(0);
   });
   const pickHouse = (files: File[]) => files.length && long(async () => {
@@ -94,6 +103,13 @@ export function App() {
       if (!heard.length) throw new Error("Không nghe được lời nào trong clip người dẫn.");
       setText(phrases(heard));
       setChoices({});
+    }
+    if (person && !faces) {
+      say("tìm khuôn mặt");
+      const shotsOf = await portraits(person, length);
+      const boxes = await run<(Box | null)[]>({ kind: "faces", images: shotsOf.map((s) => s.image), width: FACE_W, height: FACE_H, model: new URL("./tim-mat.onnx", location.href).href }, "bộ tìm mặt", signal,
+        (_, value) => setWork({ label: "tìm khuôn mặt", value }));
+      setFaces(boxes.flatMap((box, i) => (box ? [{ time: shotsOf[i].time, box }] : [])));
     }
     if (fresh.length) {
       const labels = new Float32Array(await (await fetch("./loai-canh.bin")).arrayBuffer());
@@ -130,7 +146,7 @@ export function App() {
   const render = () => long(async (signal) => {
     say("xuất video");
     const t = performance.now();
-    const file = await make(clips, shots, subtitles, { color }, signal, (value) => setWork({ label: "xuất video", value }));
+    const file = await make(clips, shots, subtitles, style, signal, (value) => setWork({ label: "xuất video", value }));
     note(`Xuất ${length.toFixed(1)} giây video, ${shots.length} đoạn: ${((performance.now() - t) / 1000).toFixed(1)} giây, ${(file.size / 1e6).toFixed(0)} MB`);
     setMade({ file, url: URL.createObjectURL(file) });
   });
@@ -141,7 +157,7 @@ export function App() {
     Object.assign(document.createElement("a"), { href: made!.url, download: made!.file.name }).click();
   }
 
-  const needs = !!person && (!text.length || fresh.length > 0);
+  const needs = !!person && (!text.length || !faces || fresh.length > 0);
   return (
     <main>
       <h1>Dựng video nhà đất</h1>
@@ -167,7 +183,7 @@ export function App() {
                 ))}
               </details>
             )}
-            <button className="button" disabled={!!work} onClick={analyse}>{text.length ? "Nhận cảnh trong clip nhà" : "Nghe và ghép cảnh"}</button>
+            <button className="button" disabled={!!work} onClick={analyse}>{text.length ? "Phân tích phần còn lại" : "Nghe và ghép cảnh"}</button>
             {!text.length && <p>Lần đầu cần tải tới 270 MB, nên dùng Wi-Fi.</p>}
           </>
         )}
@@ -177,12 +193,21 @@ export function App() {
         <>
           <section>
             <h2>2. Xem và sửa</h2>
-            <Preview clips={clips} shots={shots} subtitles={subtitles} color={color} at={at} idle={!work} />
+            <Preview clips={clips} shots={shots} subtitles={subtitles} style={style} at={at} idle={!work} />
+            <label className="pick">Kiểu chữ
+              <select value={look.style} disabled={!!work} onChange={(e) => setLook({ ...look, style: e.target.value as StyleName })}>
+                {Object.entries(STYLES).map(([value, s]) => <option key={value} value={value}>{s.name}</option>)}
+              </select>
+            </label>
+            <label className="pick">Độ cao của chữ
+              <input type="range" min={-0.3} max={0.3} step={0.02} disabled={!!work} value={-look.move} onChange={(e) => setLook({ ...look, move: -Number(e.target.value) })} />
+            </label>
+            <small>Kéo sang phải để đưa chữ lên. Chữ tự né mặt người dẫn.</small>
             <fieldset className="colors">
               <legend>Màu từ khóa</legend>
               {Object.entries(COLORS).map(([value, name]) => (
-                <label key={value}><input type="radio" name="color" checked={color === value} onChange={() => setColor(value)} />
-                  <span className="dot" style={{ background: value }} />{name}</label>
+                <label key={value}><input type="radio" name="color" checked={look.color === value} disabled={!!work} onChange={() => setLook({ ...look, color: value })} />
+                  {value && <span className="dot" style={{ background: value }} />}{name}</label>
               ))}
             </fieldset>
             <ol>
@@ -269,7 +294,7 @@ function Line({ phrase, disabled, onSave }: { phrase: Phrase; disabled: boolean;
 }
 
 /** Khung hình đang chọn, vẽ bằng chính mã xuất video. */
-function Preview({ clips, shots, subtitles, color, at, idle }: { clips: Map<string, Clip>; shots: ReturnType<typeof plan>[number]["shots"]; subtitles: Word[][]; color: string; at: number; idle: boolean }) {
+function Preview({ clips, shots, subtitles, style, at, idle }: { clips: Map<string, Clip>; shots: ReturnType<typeof plan>[number]["shots"]; subtitles: Caption[]; style: Style; at: number; idle: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), queue = useRef(Promise.resolve());
   const [error, setError] = useState("");
   useEffect(() => {
@@ -278,11 +303,11 @@ function Preview({ clips, shots, subtitles, color, at, idle }: { clips: Map<stri
     // Vẽ lần lượt, bỏ qua yêu cầu đã cũ, để không mở nhiều bộ giải mã cùng lúc.
     queue.current = queue.current.then(async () => {
       if (old || !canvas.current) return;
-      await still(canvas.current.getContext("2d")!, clips, shots, subtitles, { color }, at);
+      await still(canvas.current.getContext("2d")!, clips, shots, subtitles, style, at);
       setError("");
     }).catch((e: Error) => setError(e.message));
     return () => { old = true; };
-  }, [clips, shots, subtitles, color, at, idle]);
+  }, [clips, shots, subtitles, style, at, idle]);
   return (
     <>
       <canvas ref={canvas} width={WIDTH} height={HEIGHT} role="img" aria-label={`Khung hình lúc ${clock(at)}`} />

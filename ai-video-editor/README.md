@@ -56,7 +56,7 @@ Khung "Nhắn để sửa" nằm trong trang Dựng video. Gõ có dấu hoặc 
 
 `phone/` là trang web tĩnh, dựng video ngay trong Safari hoặc Chrome trên điện thoại, không cần máy tính. Build: `cd phone && npm ci && npm test && npm run build`, rồi đặt nội dung `phone/dist/` lên một địa chỉ HTTPS. Mô hình tải từ Hugging Face về điện thoại (tới 270 MB lần đầu); video không được gửi đi đâu.
 
-Dùng PhoWhisper của VinAI (BSD-3-Clause), Whisper và CLIP (MIT), Mediabunny (MPL-2.0), Transformers.js (Apache-2.0), React (MIT), font Be Vietnam Pro (OFL).
+Dùng PhoWhisper của VinAI (BSD-3-Clause), Whisper và CLIP (MIT), Mediabunny (MPL-2.0), Transformers.js (Apache-2.0), React (MIT), YuNet của OpenCV (MIT), các font Be Vietnam Pro, Inter, Roboto, Montserrat, Playfair Display, Source Serif 4 (OFL, đã rút gọn chỉ còn chữ Latin và tiếng Việt).
 
 ## Dữ liệu
 
