@@ -1,49 +1,87 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Box, ModelName } from "./ai.ts";
+import { NotUnderstood, understand } from "./chat.ts";
 import { device, interrupted, lines, note, recall, remember, step } from "./log.ts";
 import { FACE_H, FACE_W, LIMIT, looks, make, open, portraits, sound, still, toScenes, type Clip } from "./movie.ts";
-import { LABELS, phrases, plan, rewrite, type Label, type Phrase, type Scene } from "./plan.ts";
+import { apply, build, EMPTY, retype, type Built, type Project, type Range } from "./edit.ts";
+import { LABELS, phrases, type Label, type Phrase, type Scene } from "./plan.ts";
 import { run } from "./run.ts";
-import type { Word } from "./speech.ts";
-import { arrange, HEIGHT, STYLES, WIDTH, type Face, type Line as Caption, type Style, type StyleName } from "./style.ts";
+import { silences, type Word } from "./speech.ts";
+import { HEIGHT, STYLES, WIDTH, type Face, type StyleName } from "./style.ts";
 
 const COLORS = { "": "Theo kiểu", "#ffd60a": "Vàng", "#ff9f0a": "Cam", "#5eead4": "Xanh ngọc", "#ffffff": "Trắng" };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 interface Work { label: string; value: number }
-interface Saved { phrases: Phrase[]; choices: Record<string, string>; faces?: Face[]; look?: Look }
-interface Look { style: StyleName; color: string; move: number }
+interface Saved extends Partial<Project> { faces?: Face[]; gaps?: Range[]; past?: Project[] }
+interface Edits { now: Project; past: Project[]; future: Project[] }
+const START: Edits = { now: EMPTY, past: [], future: [] };
 
 export function App() {
   const [person, setPerson] = useState<Clip | null>(null);
   const [house, setHouse] = useState<Clip[]>([]);
   const [model, setModel] = useState<ModelName>(interrupted.startsWith("nghe") ? "light" : "full");
-  const [text, setText] = useState<Phrase[]>([]);
+  const [edits, setEdits] = useState<Edits>(START);
+  const project = edits.now, { phrases: text, choices, look } = project;
   const [scenes, setScenes] = useState<Scene[]>([]);
-  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [gaps, setGaps] = useState<Range[] | null>(null);
   const [faces, setFaces] = useState<Face[] | null>(null);
-  const [look, setLook] = useState<Look>({ style: "m1", color: "", move: 0 });
   const [work, setWork] = useState<Work | null>(null);
   const [error, setError] = useState("");
   const [at, setAt] = useState(0);
+  const [picked, setPicked] = useState(false); // đã bấm chọn một câu
+  const [answer, setAnswer] = useState<{ ok: boolean; asked: string; text: string } | null>(null);
   const [made, setMade] = useState<{ file: File; url: string } | null>(null);
   const stop = useRef<AbortController | null>(null);
 
   useEffect(() => {
     device().then((ok) => ok || setError("Trình duyệt này không xuất được video. Hãy mở bằng Safari (iPhone) hoặc Chrome (Android) bản mới, không mở trong Zalo hay Facebook."));
   }, []);
-  useEffect(() => { if (person && text.length) remember(person.id, { phrases: text, choices, faces: faces ?? undefined, look } satisfies Saved); }, [person, text, choices, faces, look]);
+  useEffect(() => { if (person && text.length) remember(person.id, { ...edits.now, past: edits.past, faces: faces ?? undefined, gaps: gaps ?? undefined } satisfies Saved); }, [person, text, edits, faces, gaps]);
   // Đổi bất cứ thứ gì thì video đã xuất không còn đúng.
-  useEffect(() => setMade((old) => { if (old) URL.revokeObjectURL(old.url); return null; }), [person, text, scenes, choices, faces, look]);
+  useEffect(() => setMade((old) => { if (old) URL.revokeObjectURL(old.url); return null; }), [person, project, scenes, faces]);
 
   const length = person ? Math.min(LIMIT, person.duration) : 0;
   const clips = useMemo(() => new Map([...(person ? [["presenter", person] as const] : []), ...house.map((c) => [c.id, c] as const)]), [person, house]);
-  const rows = useMemo(() => plan(text, scenes, choices, length), [text, scenes, choices, length]);
-  const shots = useMemo(() => rows.flatMap((r) => r.shots), [rows]);
-  const style = useMemo<Style>(() => {
-    const base = STYLES[look.style];
-    return look.color ? { ...base, accent: { ...base.accent, color: look.color } } : base;
-  }, [look]);
-  const subtitles = useMemo(() => arrange(text.map((p) => p.words), shots, faces ?? [], style, look.move), [text, shots, faces, style, look.move]);
+  const built = useMemo(() => build(project, scenes, faces ?? [], length), [project, scenes, faces, length]);
+  const { rows } = built, view = Math.min(at, Math.max(0, built.duration - 0.04));
+  /** Mọi thay đổi đi qua đây để hoàn tác được. */
+  const change = (next: Project) => setEdits((e) => ({ now: next, past: [...e.past, e.now].slice(-20), future: [] }));
+  const setLook = (next: Project["look"]) => change({ ...project, look: next });
+  const undo = (e: Edits): Edits => (e.past.length ? { now: e.past.at(-1)!, past: e.past.slice(0, -1), future: [e.now, ...e.future] } : e);
+  const redo = (e: Edits): Edits => (e.future.length ? { now: e.future[0], past: [...e.past, e.now], future: e.future.slice(1) } : e);
+
+  // Kéo thanh trượt chỉ tính là một lần sửa, ghi khi thả tay.
+  const [slide, setSlide] = useState<number | null>(null);
+  const dropSlide = () => { if (slide !== null) setLook({ ...look, move: -slide - STYLES[look.style].y }); setSlide(null); };
+
+  /** Làm theo tin nhắn. Một ý không làm được thì không sửa gì cả. */
+  function chat(asked: string) {
+    try {
+      const commands = understand(asked, text.map((p) => p.words.map((w) => w.text).join(" ")), view, picked), replies: string[] = [];
+      let next = edits, last = false;
+      for (const c of commands) {
+        if (c.do === "undo" || c.do === "redo") {
+          const back = (c.do === "undo" ? undo : redo)(next);
+          if (back === next) throw new NotUnderstood(c.do === "undo" ? "Không còn gì để hoàn tác." : "Không có gì để làm lại.");
+          next = back;
+          replies.push(c.do === "undo" ? "Đã hoàn tác." : "Đã làm lại.");
+        } else if (c.do === "export") { last = true; replies.push("Đang xuất video."); }
+        else {
+          const { project: now, reply } = apply(next.now, c, { scenes, faces: faces ?? [], gaps: gaps ?? [], length, at: view });
+          next = { now, past: [...next.past, next.now].slice(-20), future: [] };
+          replies.push(reply);
+        }
+      }
+      setEdits(next);
+      setAnswer({ ok: true, asked, text: replies.join(" ") });
+      if (last) render(build(next.now, scenes, faces ?? [], length));
+      return true;
+    } catch (e) {
+      if (!(e instanceof NotUnderstood)) note(`LỖI khi nhắn: ${(e as Error).message}`);
+      setAnswer({ ok: false, asked, text: e instanceof NotUnderstood ? e.message : "Có lỗi khi làm theo tin nhắn này, chưa sửa gì." });
+      return false;
+    }
+  }
 
   /** Chạy một việc dài: giữ màn hình sáng, cho dừng, báo lỗi rõ ràng. */
   async function long(task: (signal: AbortSignal) => Promise<void>) {
@@ -72,10 +110,11 @@ export function App() {
     if (!clip.audio) throw new Error("Clip người dẫn không có tiếng. Hãy chọn clip bạn đang nói.");
     const old = recall<Saved>(clip.id);
     setPerson(clip);
-    setText(old?.phrases ?? []);
-    setChoices(old?.choices ?? {});
+    setEdits({ now: { ...EMPTY, ...(old?.phrases && { phrases: old.phrases, choices: old.choices ?? {}, look: old.look ?? EMPTY.look, cuts: old.cuts ?? [] }) }, past: old?.past ?? [], future: [] });
+    setGaps(old?.gaps ?? null);
+    setAnswer(null);
+    setPicked(false);
     setFaces(old?.faces ?? null);
-    if (old?.look) setLook(old.look);
     setAt(0);
   });
   const pickHouse = (files: File[]) => files.length && long(async () => {
@@ -94,15 +133,14 @@ export function App() {
   const fresh = house.filter((c) => !scenes.some((s) => s.clip === c.id));
 
   const analyse = () => long(async (signal) => {
-    if (person && !text.length) {
-      say("lấy tiếng từ clip");
-      const audio = await sound(person, length);
+    const audio = person && (!text.length || !gaps) ? (say("lấy tiếng từ clip"), await sound(person, length)) : null;
+    if (audio) setGaps(silences(audio));
+    if (audio && !text.length) {
       say("nghe lời nói");
       const heard = await run<Word[][]>({ kind: "listen", audio, model }, `bộ nghe (${model})`, signal,
         (kind, value) => setWork({ label: kind === "download" ? "tải bộ nghe tiếng Việt" : "nghe lời nói", value }));
       if (!heard.length) throw new Error("Không nghe được lời nào trong clip người dẫn.");
-      setText(phrases(heard));
-      setChoices({});
+      setEdits((e) => ({ now: { ...EMPTY, look: e.now.look, phrases: phrases(heard) }, past: [], future: [] }));
     }
     if (person && !faces) {
       say("tìm khuôn mặt");
@@ -143,11 +181,11 @@ export function App() {
     setScenes((all) => all.filter((s) => s.clip !== id));
   };
 
-  const render = () => long(async (signal) => {
+  const render = (b: Built = built) => long(async (signal) => {
     say("xuất video");
     const t = performance.now();
-    const file = await make(clips, shots, subtitles, style, signal, (value) => setWork({ label: "xuất video", value }));
-    note(`Xuất ${length.toFixed(1)} giây video, ${shots.length} đoạn: ${((performance.now() - t) / 1000).toFixed(1)} giây, ${(file.size / 1e6).toFixed(0)} MB`);
+    const file = await make(clips, b.shots, b.lines, b.style, b.spans, signal, (value) => setWork({ label: "xuất video", value }));
+    note(`Xuất ${b.duration.toFixed(1)} giây video, ${b.shots.length} đoạn: ${((performance.now() - t) / 1000).toFixed(1)} giây, ${(file.size / 1e6).toFixed(0)} MB`);
     setMade({ file, url: URL.createObjectURL(file) });
   });
   async function save() {
@@ -157,7 +195,7 @@ export function App() {
     Object.assign(document.createElement("a"), { href: made!.url, download: made!.file.name }).click();
   }
 
-  const needs = !!person && (!text.length || !faces || fresh.length > 0);
+  const needs = !!person && (!text.length || !faces || !gaps || fresh.length > 0);
   return (
     <main>
       <h1>Dựng video nhà đất</h1>
@@ -193,14 +231,22 @@ export function App() {
         <>
           <section>
             <h2>2. Xem và sửa</h2>
-            <Preview clips={clips} shots={shots} subtitles={subtitles} style={style} at={at} idle={!work} />
+            <Preview clips={clips} built={built} at={view} idle={!work} />
+            <p className="length">Video dài {built.duration.toFixed(1).replace(".", ",")} giây{length - built.duration > 0.05 && `, đã cắt ${(length - built.duration).toFixed(1).replace(".", ",")} giây`}</p>
+            <Chat disabled={!!work} answer={answer} onSend={chat} />
+            <div className="pair">
+              <button className="button quiet" disabled={!!work || !edits.past.length} onClick={() => { setEdits(undo); setAnswer(null); }}>Hoàn tác</button>
+              <button className="button quiet" disabled={!!work || !edits.future.length} onClick={() => { setEdits(redo); setAnswer(null); }}>Làm lại</button>
+            </div>
+            <button className="button quiet" disabled={!!work || !gaps} onClick={() => chat("cắt khoảng lặng")}>Cắt khoảng lặng</button>
             <label className="pick">Kiểu chữ
               <select value={look.style} disabled={!!work} onChange={(e) => setLook({ ...look, style: e.target.value as StyleName })}>
                 {Object.entries(STYLES).map(([value, s]) => <option key={value} value={value}>{s.name}</option>)}
               </select>
             </label>
             <label className="pick">Độ cao của chữ
-              <input type="range" min={-0.3} max={0.3} step={0.02} disabled={!!work} value={-look.move} onChange={(e) => setLook({ ...look, move: -Number(e.target.value) })} />
+              <input type="range" min={-0.78} max={-0.12} step={0.01} disabled={!!work} value={slide ?? -(STYLES[look.style].y + look.move)} onChange={(e) => setSlide(Number(e.target.value))}
+                onPointerUp={dropSlide} onKeyUp={dropSlide} onBlur={dropSlide} />
             </label>
             <small>Kéo sang phải để đưa chữ lên. Chữ tự né mặt người dẫn.</small>
             <fieldset className="colors">
@@ -212,18 +258,18 @@ export function App() {
             </fieldset>
             <ol>
               {rows.map((row, i) => {
-                const phrase = text[i], scene = scenes.find((s) => s.id === row.shots[0].scene);
+                const phrase = built.phrases[i], hidden = phrase.words.every((w) => w.look?.hidden), scene = scenes.find((s) => s.id === row.shots[0].scene);
                 const middle = Math.min(row.end - 0.05, phrase.words.at(-1)!.start + 0.05);
                 return (
-                  <li key={row.id} className={at >= row.start && at < row.end ? "now" : ""}>
-                    <button className="look" onClick={() => setAt(middle)} aria-label={`Xem khung lúc ${clock(row.start)}`}>
+                  <li key={row.id} className={view >= row.start && view < row.end ? "now" : ""}>
+                    <button className="look" onClick={() => { setAt(middle); setPicked(true); }} aria-label={`Xem khung lúc ${clock(row.start)}`}>
                       {scene ? <img src={scene.thumb} alt="" /> : <span>Người dẫn</span>}<b>{clock(row.start)}</b>
                     </button>
                     <div>
-                      <Line phrase={phrase} disabled={!!work} onSave={(value) => { setText((all) => all.map((p) => (p.id === phrase.id ? rewrite(p, value) : p))); setAt(middle); }} />
+                      <Line phrase={phrase} disabled={!!work} onSave={(value) => { change(retype(project, phrase.id, value, length)); setAt(middle); }} />
                       <select aria-label="Hình cho câu này" disabled={!!work} value={choices[row.id] ?? ""} onChange={(e) => {
                         const { [row.id]: _, ...rest } = choices;
-                        setChoices(e.target.value ? { ...rest, [row.id]: e.target.value } : rest);
+                        change({ ...project, choices: e.target.value ? { ...rest, [row.id]: e.target.value } : rest });
                         setAt(middle);
                       }}>
                         <option value="">Tự chọn: {scene ? LABELS[scene.label].toLowerCase() : "người dẫn"}</option>
@@ -231,6 +277,7 @@ export function App() {
                         {scenes.map((s, n) => <option key={s.id} value={s.id}>Cảnh {n + 1}: {LABELS[s.label]}</option>)}
                       </select>
                       <small>{row.reason}.</small>
+                      {hidden && <button className="link" disabled={!!work} onClick={() => change({ ...project, phrases: text.map((p) => (p.id === row.id ? { ...p, words: p.words.map((w) => ({ ...w, look: { ...w.look, hidden: undefined } })) } : p)) })}>Chữ đang ẩn, hiện lại</button>}
                     </div>
                   </li>
                 );
@@ -264,7 +311,7 @@ export function App() {
                 <video src={made.url} controls playsInline />
                 <button className="button" onClick={save}>Lưu video</button>
               </>
-            ) : <button className="button" disabled={!!work} onClick={render}>Xuất MP4 Full HD</button>}
+            ) : <button className="button" disabled={!!work} onClick={() => render()}>Xuất MP4 Full HD</button>}
           </section>
         </>
       )}
@@ -285,6 +332,21 @@ export function App() {
   );
 }
 
+function Chat({ disabled, answer, onSend }: { disabled: boolean; answer: { ok: boolean; asked: string; text: string } | null; onSend: (text: string) => boolean }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <form className="chat" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && onSend(draft.trim())) setDraft(""); }}>
+      <label htmlFor="chat">Nhắn để sửa</label>
+      <div>
+        <input id="chat" type="text" enterKeyHint="send" autoComplete="off" placeholder="chữ giá màu vàng, to lên" disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <button className="button" disabled={disabled || !draft.trim()}>Gửi</button>
+      </div>
+      {answer ? <p role="status" className={answer.ok ? "" : "error"}><q>{answer.asked}</q> {answer.text}</p>
+        : <small>Ví dụ: "đoạn nói về bếp chèn cảnh bếp", "cắt từ giây 5 đến giây 8", "chuyển cảnh cắt thẳng".</small>}
+    </form>
+  );
+}
+
 function Line({ phrase, disabled, onSave }: { phrase: Phrase; disabled: boolean; onSave: (text: string) => void }) {
   const text = phrase.words.map((w) => w.text).join(" ");
   const [draft, setDraft] = useState(text);
@@ -294,7 +356,7 @@ function Line({ phrase, disabled, onSave }: { phrase: Phrase; disabled: boolean;
 }
 
 /** Khung hình đang chọn, vẽ bằng chính mã xuất video. */
-function Preview({ clips, shots, subtitles, style, at, idle }: { clips: Map<string, Clip>; shots: ReturnType<typeof plan>[number]["shots"]; subtitles: Caption[]; style: Style; at: number; idle: boolean }) {
+function Preview({ clips, built, at, idle }: { clips: Map<string, Clip>; built: Built; at: number; idle: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), queue = useRef(Promise.resolve());
   const [error, setError] = useState("");
   useEffect(() => {
@@ -303,11 +365,11 @@ function Preview({ clips, shots, subtitles, style, at, idle }: { clips: Map<stri
     // Vẽ lần lượt, bỏ qua yêu cầu đã cũ, để không mở nhiều bộ giải mã cùng lúc.
     queue.current = queue.current.then(async () => {
       if (old || !canvas.current) return;
-      await still(canvas.current.getContext("2d")!, clips, shots, subtitles, style, at);
+      await still(canvas.current.getContext("2d")!, clips, built.shots, built.lines, built.style, at);
       setError("");
     }).catch((e: Error) => setError(e.message));
     return () => { old = true; };
-  }, [clips, shots, subtitles, style, at, idle]);
+  }, [clips, built, at, idle]);
   return (
     <>
       <canvas ref={canvas} width={WIDTH} height={HEIGHT} role="img" aria-label={`Khung hình lúc ${clock(at)}`} />

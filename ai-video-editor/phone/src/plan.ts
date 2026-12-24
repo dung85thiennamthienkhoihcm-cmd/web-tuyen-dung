@@ -40,6 +40,8 @@ function hits(words: Word[]): Hit[] {
     .sort((a, b) => a.at - b.at || b.end - a.end);
 }
 
+export const topics = (words: Word[]) => hits(words).map((h) => h.topic);
+
 /** Bộ nghe không cho dấu câu, nên một hơi nói có thể nhắc nhiều nơi: tách ra ở chỗ chuyển ý. */
 export function phrases(sentences: Word[][]): Phrase[] {
   const out: Word[][] = [];
@@ -62,7 +64,7 @@ export function phrases(sentences: Word[][]): Phrase[] {
 function accent(words: Word[]): Word[] {
   const hot = new Set<number>();
   for (const h of hits(words)) for (let i = h.at; i < h.end; i++) hot.add(i);
-  return words.map((w, i) => ({ text: w.text, start: w.start, end: w.end, ...(hot.has(i) && { hot: true }) }));
+  return words.map((w, i) => ({ text: w.text, start: w.start, end: w.end, ...(hot.has(i) && { hot: true }), ...(w.look && { look: w.look }) }));
 }
 
 /** Sửa chữ: giữ mốc thời gian nếu số từ không đổi, không thì chia lại trong cùng khoảng. */
@@ -70,8 +72,9 @@ export function rewrite(phrase: Phrase, text: string): Phrase {
   const fresh = text.trim().split(/\s+/).filter(Boolean), old = phrase.words;
   if (!fresh.length) return phrase;
   const start = old[0].start, span = old.at(-1)!.end - start;
+  const looks = old.map((w) => JSON.stringify(w.look)), shared = looks.every((l) => l === looks[0]) && !old[0].look?.hidden ? old[0].look : undefined; // câu chỉnh đều thì giữ kiểu
   const words = fresh.map((t, i) => fresh.length === old.length ? { ...old[i], text: t }
-    : { text: t, start: start + (span * i) / fresh.length, end: start + (span * (i + 1)) / fresh.length });
+    : { text: t, start: start + (span * i) / fresh.length, end: start + (span * (i + 1)) / fresh.length, look: shared });
   return { id: phrase.id, words: accent(words) };
 }
 

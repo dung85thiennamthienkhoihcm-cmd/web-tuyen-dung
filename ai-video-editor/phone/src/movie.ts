@@ -4,6 +4,7 @@ import {
   VideoSampleSource, type InputAudioTrack, type InputVideoTrack,
 } from "mediabunny";
 import { LABELS, type Label, type Scene, type Shot } from "./plan.ts";
+import { toOutput, toSource, type Span } from "./edit.ts";
 import { RATE } from "./speech.ts";
 import { drawLine, fonts, HEIGHT, whip, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
 
@@ -28,12 +29,21 @@ export async function open(file: File): Promise<Clip> {
 
 // ---------- Tiếng ----------
 
-/** Chép nguyên gói tiếng, không giải nén, nên giọng giữ đúng như file gốc. */
-async function copyAudio(track: InputAudioTrack, source: EncodedAudioPacketSource, end: number) {
+/** Chép nguyên gói tiếng, không giải nén, nên giọng giữ đúng như file gốc. Chỗ cắt thì bỏ hẳn gói; lệch với hình không quá một gói (khoảng 0,02 giây) và không cộng dồn. */
+async function copyAudio(track: InputAudioTrack, source: EncodedAudioPacketSource, kept: Span[]) {
+  const last = kept.at(-1)!, length = last.end, end = last.from + last.end - last.start, cut = kept.length > 1 || kept[0].from > 0;
+  let now: number | undefined; // giờ trên video thành phẩm
   const decoderConfig = await track.getDecoderConfig() ?? undefined;
   for await (const packet of new EncodedPacketSink(track).packets()) {
-    if (packet.timestamp >= end) break;
-    if (packet.timestamp >= 0) await source.add(packet, { decoderConfig });
+    if (packet.timestamp >= end || (now ?? 0) >= length) break;
+    if (packet.timestamp < 0) continue;
+    if (!cut) { await source.add(packet, { decoderConfig }); continue; }
+    now ??= packet.timestamp;
+    if (packet.timestamp + packet.duration / 2 < toSource(kept, now)) continue;
+    const due = toOutput(kept, packet.timestamp);
+    if (due - now > packet.duration) now = due; // file gốc bị hở tiếng: giữ nguyên chỗ hở
+    await source.add(packet.clone({ timestamp: now }), { decoderConfig });
+    now += packet.duration;
   }
   source.close();
 }
@@ -49,7 +59,7 @@ export async function sound(clip: Clip, end: number): Promise<Float32Array> {
   const source = await audioSource(clip.audio!);
   output.addAudioTrack(source);
   await output.start();
-  await copyAudio(clip.audio!, source, end);
+  await copyAudio(clip.audio!, source, [{ start: 0, end, from: 0 }]);
   await output.finalize();
   const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(output.target.buffer!);
   const mono = new Float32Array(decoded.length);
@@ -179,7 +189,7 @@ export async function still(g: CanvasRenderingContext2D, clips: Map<string, Clip
   drawLine(g, lines, t, style);
 }
 
-export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, stop: AbortSignal, progress: (value: number) => void): Promise<File> {
+export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, kept: Span[], stop: AbortSignal, progress: (value: number) => void): Promise<File> {
   await fonts(style);
   const voice = clips.get("presenter")!, duration = shots.at(-1)!.end, cuts = whips(shots, style.whip);
   const canvas = new OffscreenCanvas(WIDTH, HEIGHT), g = canvas.getContext("2d", { alpha: false })!;
@@ -205,7 +215,7 @@ export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[
     video.close();
   };
   try {
-    await Promise.all([draw(), copyAudio(voice.audio!, audio, duration)]);
+    await Promise.all([draw(), copyAudio(voice.audio!, audio, kept)]);
     await output.finalize();
   } catch (e) {
     await output.cancel().catch(() => {});

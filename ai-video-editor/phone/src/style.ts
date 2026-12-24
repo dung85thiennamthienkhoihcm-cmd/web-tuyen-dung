@@ -28,8 +28,8 @@ export function arrange(phrases: Word[][], shots: Shot[], faces: Face[], style: 
   const rows = captions(phrases, style.words);
   return rows.map((words, i) => {
     const start = words[0].start, end = Math.min(words.at(-1)!.end + 0.3, rows[i + 1]?.[0].start ?? Infinity);
-    const half = Math.max(style.main.size, words.some((w) => w.hot) ? style.accent.size : 0) * 0.6;
-    let y = Math.min(SAFE.bottom - half, Math.max(SAFE.top + half, style.y + move));
+    const half = Math.max(...words.map((w) => (w.hot ? style.accent : style.main).size * (w.look?.size ?? 1)), style.main.size) * 0.6;
+    let y = Math.min(SAFE.bottom - half, Math.max(SAFE.top + half, words.find((w) => w.look?.y !== undefined)?.look?.y ?? style.y + move));
     const seen = shots.filter((s) => s.source === "presenter" && s.start < end && s.end > start).flatMap((s) => {
       const a = s.from + Math.max(start, s.start) - s.start, b = s.from + Math.min(end, s.end) - s.start;
       return faces.filter((f) => f.time >= a - 0.8 && f.time <= b + 0.8);
@@ -59,7 +59,8 @@ export function drawLine(g: Pen, lines: Line[], t: number, style: Style) {
   if (!line) return;
   // Đo và vẽ từng chữ cái, vì Safari cũ không có letterSpacing.
   const word = (w: Word, shrink: number) => {
-    const ink: Ink = w.hot ? style.accent : style.main, em = ink.size * HEIGHT * shrink;
+    const base: Ink = w.hot ? style.accent : style.main, ink: Ink = { ...base, color: w.look?.color ?? base.color, upper: w.look?.upper ?? base.upper };
+    const em = ink.size * (w.look?.size ?? 1) * HEIGHT * shrink;
     g.font = `${em}px "${ink.font}"`;
     let at = 0;
     const letters = [...(ink.upper ? w.text.toUpperCase() : w.text).normalize("NFC")].map((c) => { const x = at; at += g.measureText(c).width + ink.tracking * em; return { c, x }; });
@@ -80,11 +81,12 @@ export function drawLine(g: Pen, lines: Line[], t: number, style: Style) {
     g.font = `${w.em}px "${w.ink.font}"`;
     const all = (draw: (c: string, x: number) => void) => w.letters.forEach((l) => draw(l.c, x + l.x));
     // Bóng và viền vẽ trước cho cả từ, để không đè lên chữ cái bên cạnh.
-    g.shadowColor = `rgba(0,0,0,${style.shadow})`;
+    const dark = w.ink.color === "#111111"; // chữ đen thì viền và bóng trắng
+    g.shadowColor = dark ? "rgba(255,255,255,.7)" : `rgba(0,0,0,${style.shadow})`;
     g.shadowBlur = w.em * 0.2;
     g.shadowOffsetY = w.em * 0.04;
     if (w.ink.stroke) {
-      g.strokeStyle = "#000";
+      g.strokeStyle = dark ? "#fff" : "#000";
       g.lineWidth = w.ink.stroke * 2 * w.em;
       all((c, at) => g.strokeText(c, at, y));
     } else all((c, at) => { g.fillStyle = w.ink.color; g.fillText(c, at, y); });

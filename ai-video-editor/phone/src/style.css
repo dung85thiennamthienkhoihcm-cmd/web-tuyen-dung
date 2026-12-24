@@ -22,6 +22,13 @@ canvas { display: block; width: min(100%, 15rem); margin: .75rem auto; backgroun
 .pick { display: block; margin-top: .75rem; font-weight: 600; }
 .pick select { font-weight: 400; }
 input[type=range] { width: 100%; min-height: 2.75rem; accent-color: #115e59; display: block; }
+.length { text-align: center; margin-top: 0; font-size: .9rem; color: #57534e; }
+.chat label { font-weight: 600; }
+.chat div { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin-top: .4rem; }
+.chat .button { margin: 0; padding: 0 1.25rem; }
+.chat input { min-width: 0; min-height: 3rem; font: inherit; border: 1px solid #a8a29e; border-radius: 6px; padding: .5rem; background: #fff; color: inherit; }
+.chat q { display: block; color: #57534e; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .colors { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .colors label { display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; }
 .colors input { margin: 0; }
