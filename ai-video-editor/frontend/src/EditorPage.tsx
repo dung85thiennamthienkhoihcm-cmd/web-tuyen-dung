@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Alert } from "./Alert";
 import { api, formatBytes, type Clip, type EditOp, type ProjectDetail, type Render, type SceneLabels, type SceneList, type TextItem, type Timeline, type TimelineState, type TransitionKind } from "./api";
+import { Chat } from "./Chat";
 import { Progress } from "./Progress";
 
 const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
@@ -35,16 +36,19 @@ export function EditorPage({ id }: { id: string }) {
   /** Gửi một thay đổi; lỗi thì báo và lấy lại bản đang lưu. */
   async function send(path: string, body?: unknown, method = "POST") {
     setSending(true);
+    let ok = true;
     try {
       const next = await api<TimelineState | undefined>(path, method, body);
       if (next) setState(next);
       else await load();
       setError("");
     } catch (e) {
+      ok = false;
       await load();
       setError((e as Error).message);
     }
     setSending(false);
+    return ok;
   }
   const edit = (op: EditOp) => send(`${url}/timeline/edit`, { version: state!.version, edit: op });
   const step = (direction: "undo" | "redo") => send(`${url}/timeline/${direction}`);
@@ -89,6 +93,9 @@ export function EditorPage({ id }: { id: string }) {
             <Screen projectId={id} state={state} timeline={timeline} preview={preview} now={now} setNow={setNow} sending={sending}
               onPreview={() => send(`${url}/renders`, { kind: "preview" })} onStop={(r) => send(`/renders/${r}`, undefined, "DELETE")} />
             <div className="min-w-0 space-y-6">
+              <Chat messages={state.messages} target={text ? `chữ "${sentence(text)}"` : clip ? `đoạn hình ${time(clip.start)} đến ${time(clip.end)}` : null}
+                onSend={(message) => send(`${url}/chat`, { text: message, now, selected: text || clip ? selected : null })}
+                onAnswer={(message, answer) => send(`${url}/chat/${message}/${answer}`)} />
               <Tracks timeline={timeline} project={project} labels={labels.labels} selected={selected} now={now}
                 onSelect={(s, at) => { setSelected(s); setNow(at); }} onSeek={setNow} />
               <div className="flex flex-wrap gap-2">

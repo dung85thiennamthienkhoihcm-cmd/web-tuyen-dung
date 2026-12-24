@@ -2,7 +2,7 @@
 
 Ứng dụng dựng video bất động sản theo video mẫu, chạy trên máy tính cá nhân. Không dùng dịch vụ trả phí, không gửi video ra ngoài.
 
-Hiện có quản lý tư liệu, phân tích phong cách video mẫu, nhận diện lời dẫn, ghép cảnh theo lời nói, sửa trên timeline và xuất MP4. Chưa có chỉnh sửa bằng AI Chat. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hiện có quản lý tư liệu, phân tích phong cách video mẫu, nhận diện lời dẫn, ghép cảnh theo lời nói, sửa trên timeline hoặc bằng chat tiếng Việt, và xuất MP4. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Cài đặt
 
@@ -40,6 +40,17 @@ Mô hình: Whisper của OpenAI (bản CTranslate2) và CLIP ViT-B/32, đều gi
 Mở "Dựng video" trong dự án rồi bấm "Dựng từ kịch bản". Lần đầu ứng dụng tải thêm khoảng 35 MB (mô hình tách người, tìm mặt và font). Chọn đoạn hình hoặc cụm chữ trên timeline để sửa; "Tạo bản xem nhanh" để phát thử; "Xuất MP4" để lấy bản Full HD.
 
 Mô hình: MODNet (Apache-2.0) và YuNet của OpenCV (MIT).
+
+## Sửa bằng chat
+
+Khung "Nhắn để sửa" nằm trong trang Dựng video. Gõ có dấu hoặc không dấu đều được; mỗi tin nhắn là một bước hoàn tác. Các việc làm được:
+
+- Chữ: "đổi chữ mở đầu thành: ...", "đổi chữ giá sang màu vàng", "phụ đề nhỏ lại", "thêm chữ \"...\" ở giây 8", "xóa chữ ở giây 7", "chữ đoạn đầu giống video mẫu". Chọn một cụm chữ trên timeline rồi nói "chữ này" cũng được.
+- Hình: "đoạn nói về phòng khách chèn cảnh phòng khách", "bỏ cảnh bếp", "cho tôi xuất hiện lại ở phần kết", "đổi chuyển cảnh thành chớp sáng".
+- Thời lượng: "cắt khoảng lặng ở đoạn giữa", "cắt từ giây 5 đến giây 7".
+- Khác: "hoàn tác", "xem thử", "xuất video".
+
+Đụng tới giá, số liệu, pháp lý, hoặc cắt mất lời nói thì ứng dụng hỏi lại trước. Câu nào không hiểu thì ứng dụng nói rõ và không sửa gì. Chat dùng bộ luật tiếng Việt viết sẵn, không phải mô hình AI trò chuyện, nên không trả lời câu hỏi chung và không tự viết nội dung.
 
 ## Dữ liệu
 

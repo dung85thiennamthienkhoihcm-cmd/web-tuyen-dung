@@ -7,6 +7,7 @@ from .content import Scene, SceneList
 from .media import MediaError
 from .timeline import Timeline, without_missing
 
+BUILT = "Dựng từ kịch bản"  # nhãn của phiên bản máy dựng
 HISTORY = 100  # số bước hoàn tác được giữ
 
 
@@ -36,6 +37,18 @@ def save_timeline(c, project_id: str, timeline: Timeline, label: str) -> None:
     c.execute("UPDATE renders SET version = NULL WHERE project_id = ? AND version >= ?", (project_id, version))
     c.execute("INSERT INTO timelines VALUES (?, ?, ?, ?, ?)", (project_id, version, label, timeline.model_dump_json(), at))
     c.execute("UPDATE projects SET timeline_version = ?, updated_at = ? WHERE id = ?", (version, at, project_id))
+
+
+def load_faces(settings: Settings, project_id: str, speaker_id: str, meta: dict, size: tuple[int, int], progress=lambda _f: None):
+    """Hàm tra vị trí mặt người dẫn. Quét một lần rồi lưu lại cạnh bản xem thử."""
+    from .compose import face_lookup, find_faces
+
+    folder = settings.project_dir(project_id) / "derived"
+    saved = folder / f"{speaker_id}-mat-{size[0]}x{size[1]}.json"
+    if not saved.exists():
+        found = find_faces(folder / f"{speaker_id}.mp4", meta | {"hdr": False}, size, settings.resources_dir, meta["duration"], progress)
+        saved.write_text(json.dumps(found))
+    return face_lookup(json.loads(saved.read_text()))
 
 
 def load_sources(c, settings: Settings, project_id: str, timeline: Timeline, proxy: bool) -> tuple[Timeline, dict]:

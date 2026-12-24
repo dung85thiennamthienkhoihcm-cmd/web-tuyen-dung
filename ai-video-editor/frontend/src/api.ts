@@ -277,7 +277,14 @@ export interface Render {
   size_bytes: number | null;
   created_at: string;
 }
+export interface Message {
+  id: number;
+  role: "user" | "app";
+  text: string;
+  status: "done" | "pending" | "refused" | "dropped";
+}
 export interface TimelineState {
+  messages: Message[];
   timeline: Timeline | null;
   version: number | null;
   undo: string | null;

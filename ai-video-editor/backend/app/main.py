@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -18,9 +19,12 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .assistant import NotUnderstood, understand
+from .commands import Command, CommandError, Context, run
+from .compose import Composer, Layout
 from .config import Settings
 from .content import SCENE_LABELS, UNSURE, SceneLabel, SceneList, Transcript
 from .db import Database
@@ -29,9 +33,12 @@ from .edits import Edit, EditError, apply
 from .fonts import FONTS
 from .matching import make_plan
 from .media import ALLOWED_EXTENSIONS, MediaError
-from .project import footage, load_sources, load_timeline, save_timeline
+from .project import BUILT, footage, load_faces, load_sources, load_timeline, save_timeline
 from .speech import rewrite
+from .timeline import Timeline
 from .worker import Worker
+
+log = logging.getLogger("ave.api")
 
 Role = Literal["presenter", "house", "reference"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -84,6 +91,17 @@ class EditRequest(BaseModel):
 
 class RenderRequest(BaseModel):
     kind: Literal["preview", "export"]
+
+
+class Selected(BaseModel):
+    kind: Literal["text", "clip"]
+    id: str
+
+
+class ChatRequest(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    now: Annotated[float, Field(ge=0, le=36000)] = 0
+    selected: Selected | None = None
 
 
 EDIT_LABELS = {
@@ -333,8 +351,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         remove_file(folder / "originals" / row["stored_name"])
         for suffix in (".jpg", ".mp4"):
             remove_file(folder / "derived" / (asset_id + suffix))
-        for thumb in (folder / "derived").glob(f"{asset_id}-s*.jpg"):
-            thumb.unlink()
+        for extra in (folder / "derived").glob(f"{asset_id}-*"):
+            extra.unlink()
 
     @app.post("/api/assets/{asset_id}/retry")
     def retry_asset(asset_id: str):
@@ -463,7 +481,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                WHERE project_id = ? ORDER BY created_at DESC""", (project_id,)).fetchall()
         labels = {r["version"]: r["label"] for r in c.execute(
             "SELECT version, label FROM timelines WHERE project_id = ? AND version IN (?, ?)", (project_id, version, (version or 0) + 1))}
-        return {"timeline": data.model_dump() if data else None, "version": version,
+        messages = c.execute("SELECT id, role, text, status FROM messages WHERE project_id = ? ORDER BY id DESC LIMIT 60", (project_id,)).fetchall()
+        return {"messages": [dict(r) for r in reversed(messages)], "timeline": data.model_dump() if data else None, "version": version,
                 "undo": labels.get(version) if version is not None and version > top[0] else None,
                 "redo": labels.get(version + 1) if version is not None and version < top[1] else None,
                 "renders": [dict(r) for r in renders]}
@@ -507,22 +526,120 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             save_timeline(c, project_id, changed, EDIT_LABELS[body.edit.op])
             return timeline_json(c, project_id)
 
+    def step(c, project_id: str, direction: str) -> str:
+        """Dời con trỏ phiên bản; trả về tên bước vừa hoàn tác hay làm lại."""
+        version = get_project(c, project_id)["timeline_version"]
+        target = None if version is None else version + (1 if direction == "redo" else -1)
+        labels = {r["version"]: r["label"] for r in c.execute(
+            "SELECT version, label FROM timelines WHERE project_id = ? AND version IN (?, ?)", (project_id, version, target))}
+        if target not in labels:
+            raise HTTPException(409, "Không còn bước nào để " + ("làm lại." if direction == "redo" else "hoàn tác."))
+        c.execute("UPDATE projects SET timeline_version = ? WHERE id = ?", (target, project_id))
+        return labels[max(version, target)]
+
     @app.post("/api/projects/{project_id}/timeline/{direction}")
     def step_timeline(project_id: str, direction: Literal["undo", "redo"]):
         with db.connect() as c:
-            version = get_project(c, project_id)["timeline_version"]
-            target = None if version is None else version + (1 if direction == "redo" else -1)
-            if not c.execute("SELECT 1 FROM timelines WHERE project_id = ? AND version = ?", (project_id, target)).fetchone():
-                raise HTTPException(409, "Không còn bước nào để " + ("làm lại." if direction == "redo" else "hoàn tác."))
-            c.execute("UPDATE projects SET timeline_version = ? WHERE id = ?", (target, project_id))
+            step(c, project_id, direction)
             return timeline_json(c, project_id)
+
+    # ---------- Chat ----------
+
+    def say(c, project_id: str, role: str, text: str, status: str = "done", commands: str | None = None, version: int | None = None,
+            selected: str | None = None) -> None:
+        c.execute("INSERT INTO messages (project_id, role, text, status, commands, version, selected, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  (project_id, role, text, status, commands, version, selected, now()))
+
+    def carry_out(c, project_id: str, commands: list[Command], selected, confirmed: bool) -> None:
+        """Làm các lệnh đã hiểu rồi ghi câu trả lời. Việc lớn hoặc đụng tới giá, pháp lý thì hỏi trước."""
+        project, current = get_project(c, project_id), load_timeline(c, project_id)
+        edits = [x for x in commands if x.do not in ("undo", "redo", "preview", "export")]
+        others = [x.do for x in commands if x.do in ("undo", "redo", "preview", "export")]
+        if ("undo" in others or "redo" in others) and len(commands) > 1:
+            return say(c, project_id, "app", "Hãy nhắn riêng \"hoàn tác\" hoặc \"làm lại\", rồi mới nhắn việc khác.", "refused")
+        reply = []
+        if edits:
+            speaker, clips = footage(c, project_id)
+            if speaker is None:
+                raise CommandError("Lời dẫn đang được phân tích lại. Hãy đợi xong rồi nhắn lại.")
+            first = c.execute("SELECT data FROM timelines WHERE project_id = ? AND version <= ? AND label = ? ORDER BY version DESC LIMIT 1",
+                              (project_id, project["timeline_version"], BUILT)).fetchone()
+            context = Context(
+                Transcript.model_validate_json(speaker["content"]), {(clip, s.id): s for clip, found in clips.items() for s in found}, selected,
+                Layout(settings.resources_dir),
+                load_faces(settings, project_id, speaker["id"], json.loads(speaker["metadata"]), (current.width, current.height)),
+                Timeline.model_validate_json(first["data"]) if first else current)
+            out = run(current, edits, context)
+            if out.warnings and not confirmed:
+                text = "\n".join(["Tôi sẽ làm:", *out.done, "", "Cần bạn xác nhận:", *out.warnings])
+                packed = json.dumps([x.model_dump(exclude_none=True) for x in commands], ensure_ascii=False)
+                return say(c, project_id, "app", text, "pending", packed, project["timeline_version"], json.dumps(selected))
+            save_timeline(c, project_id, out.timeline, out.done[0].rstrip(".")[:80])
+            reply += out.done
+        for name in others:
+            if name in ("undo", "redo"):
+                label = step(c, project_id, name)
+                reply.append(f"Đã {'hoàn tác' if name == 'undo' else 'làm lại'}: {label}.")
+            else:
+                fresh = load_timeline(c, project_id)
+                enqueue(c, project_id, name, fresh.model_dump_json(), get_project(c, project_id)["timeline_version"])
+                reply.append("Đang tạo bản xem nhanh." if name == "preview" else "Đang xuất video. Xong sẽ có nút Tải về ở mục Xuất video.")
+        say(c, project_id, "app", "\n".join(reply))
+
+    def attempt(project_id: str, work) -> dict:
+        """Chạy một lượt chat; lỗi thì không đổi gì ngoài câu trả lời nêu lý do."""
+        try:
+            with db.connect() as c:
+                work(c)
+        except (NotUnderstood, CommandError, HTTPException, MediaError) as e:
+            with db.connect() as c:
+                say(c, project_id, "app", e.detail if isinstance(e, HTTPException) else str(e), "refused")
+        except ValueError:
+            log.exception("Chat tạo ra timeline không hợp lệ")
+            with db.connect() as c:
+                say(c, project_id, "app", "Tôi không sửa được theo yêu cầu này nên giữ nguyên timeline.", "refused")
+        worker.wake()
+        with db.connect() as c:
+            return timeline_json(c, project_id)
+
+    @app.post("/api/projects/{project_id}/chat")
+    def chat(project_id: str, body: ChatRequest):
+        with db.connect() as c:
+            get_project(c, project_id)
+            current = load_timeline(c, project_id)
+            if current is None:
+                raise HTTPException(409, "Hãy dựng timeline trước khi chat.")
+            c.execute("UPDATE messages SET status = 'dropped' WHERE project_id = ? AND status = 'pending'", (project_id,))
+            say(c, project_id, "user", body.text)
+        selected = (body.selected.kind, body.selected.id) if body.selected else None
+
+        def work(c):
+            screens = [" ".join(w.text for w in t.words) for t in current.texts]
+            commands = understand(body.text, screens, body.now, bool(selected and selected[0] == "text"))
+            carry_out(c, project_id, commands, selected, False)
+        return attempt(project_id, work)
+
+    @app.post("/api/projects/{project_id}/chat/{message_id}/{answer}")
+    def answer_chat(project_id: str, message_id: int, answer: Literal["confirm", "drop"]):
+        with db.connect() as c:
+            project = get_project(c, project_id)
+            row = c.execute("SELECT * FROM messages WHERE id = ? AND project_id = ? AND status = 'pending'", (message_id, project_id)).fetchone()
+            if row is None:
+                raise HTTPException(409, "Yêu cầu này không còn chờ xác nhận.")
+            stale = row["version"] != project["timeline_version"]
+            c.execute("UPDATE messages SET status = ? WHERE id = ?", ("done" if answer == "confirm" and not stale else "dropped", message_id))
+            if answer == "drop":
+                return timeline_json(c, project_id)
+        if stale:
+            raise HTTPException(409, "Timeline đã thay đổi từ lúc đó. Hãy nhắn lại yêu cầu.")
+        commands = [Command.model_validate(x) for x in json.loads(row["commands"])]
+        selected = json.loads(row["selected"])
+        return attempt(project_id, lambda c: carry_out(c, project_id, commands, tuple(selected) if selected else None, True))
 
     drawing = threading.Lock()  # mỗi lúc chỉ vẽ một khung xem thử, để kéo thanh thời gian không làm nghẽn máy
 
     @app.get("/api/projects/{project_id}/timeline/frame")
     def timeline_frame(project_id: str, t: Annotated[float, Query(ge=0, le=36000)]):
-        from .compose import Composer
-
         with db.connect() as c:
             get_project(c, project_id)
             current = load_timeline(c, project_id)

@@ -214,8 +214,8 @@ def person_model(folder: Path) -> Person:
 
 
 def find_faces(source: Path, meta: dict, size: tuple[int, int], models: Path, length: float, progress: Callable[[float], None]
-               ) -> Callable[[float, float], tuple | None]:
-    """Quét mặt người dẫn hai lần mỗi giây, tọa độ 0..1 trên khung thành phẩm. Trả về hàm tra theo khoảng thời gian."""
+               ) -> list[tuple[float, tuple]]:
+    """Quét mặt người dẫn hai lần mỗi giây: (giây trong video nguồn, khung mặt 0..1 trên khung thành phẩm)."""
     scale = 640 / max(size)
     w, h = (round(v * scale / 2) * 2 for v in size)
     detector = cv2.FaceDetectorYN.create(str(models / "face_detection.onnx"), "", (w, h), 0.7)
@@ -226,11 +226,15 @@ def find_faces(source: Path, meta: dict, size: tuple[int, int], models: Path, le
             _, boxes = detector.detect(reader.next())
             if boxes is not None:
                 x, y, bw, bh = max(boxes, key=lambda b: b[2] * b[3])[:4]
-                found.append((i / 2, (x / w, y / h, (x + bw) / w, (y + bh) / h)))
+                found.append((i / 2, tuple(float(v) for v in (x / w, y / h, (x + bw) / w, (y + bh) / h))))
+    return found
 
+
+def face_lookup(found: list) -> Callable[[float, float], tuple | None]:
+    """Hàm tra khung bao mọi vị trí mặt trong một khoảng thời gian nguồn."""
     def lookup(a: float, b: float):
         near = [box for t, box in found if a - 0.5 <= t <= b + 0.5]
-        return tuple(float(f(v)) for f, v in zip((min, min, max, max), zip(*near))) if near else None
+        return tuple(f(v) for f, v in zip((min, min, max, max), zip(*near))) if near else None
     return lookup
 
 

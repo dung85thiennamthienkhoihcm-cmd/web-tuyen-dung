@@ -86,6 +86,21 @@ MIGRATIONS = [
     );
     CREATE INDEX renders_by_project ON renders(project_id, created_at);
     """,
+    """
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'app')),
+        text TEXT NOT NULL,
+        -- done: đã làm; pending: chờ xác nhận; refused: không làm; dropped: người dùng bỏ qua hoặc đã quá cũ.
+        status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('done', 'pending', 'refused', 'dropped')),
+        commands TEXT,
+        version INTEGER,
+        selected TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX messages_by_project ON messages(project_id, id);
+    """,
 ]
 
 

@@ -156,7 +156,7 @@ class Worker:
     def _build_timeline(self, row, progress) -> None:
         from . import compose, timeline
         from .content import Transcript
-        from .project import footage, save_timeline
+        from .project import BUILT, footage, load_faces, save_timeline
         from .dna import StyleDNA
         from .matching import make_plan
 
@@ -170,16 +170,15 @@ class Worker:
         transcript = Transcript.model_validate_json(speaker["content"])
         plan = make_plan(transcript, clips, json.loads(project["scene_choices"]))
         meta = json.loads(speaker["metadata"])
-        faces = compose.find_faces(
-            self.settings.project_dir(row["project_id"]) / "derived" / f"{speaker['id']}.mp4", meta | {"hdr": False},
-            timeline.SIZES[project["aspect_ratio"]], self.settings.resources_dir, meta["duration"], lambda f: progress("Tìm mặt người dẫn", f))
+        faces = load_faces(self.settings, row["project_id"], speaker["id"], meta, timeline.SIZES[project["aspect_ratio"]],
+                           lambda f: progress("Tìm mặt người dẫn", f))
         built = timeline.build(plan, transcript, speaker["id"], meta, project["aspect_ratio"],
                                StyleDNA.model_validate_json(style["dna"]) if style else None, options["cut_silences"], options["big_titles"],
                                compose.Layout(self.settings.resources_dir), faces)
         with self.db.connect() as c:
             # Dòng đã bị xóa nghĩa là người dùng vừa hủy: không ghi đè timeline.
             if c.execute("DELETE FROM renders WHERE id = ?", (row["id"],)).rowcount:
-                save_timeline(c, row["project_id"], built, "Dựng từ kịch bản")
+                save_timeline(c, row["project_id"], built, BUILT)
 
     def _export(self, row, progress) -> None:
         from . import compose

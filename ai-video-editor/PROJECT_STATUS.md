@@ -18,7 +18,7 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 | 4. Style DNA | Xong: lưu, xem, sửa, nhân bản, áp dụng cho dự án |
 | 5. Phân tích người dẫn và B-roll | Xong bản đầu, chưa thử với video thật của người dùng |
 | 6. Timeline và render | Xong bản đầu: xuất được MP4, còn giới hạn bên dưới |
-| 7. AI Chat | Chưa làm |
+| 7. AI Chat | Xong bản đầu: hiểu bằng luật, chưa thử với người dùng thật |
 | 8. PWA và triển khai | Chưa làm (giao diện đã vừa màn hình điện thoại, chưa cài được như ứng dụng) |
 | 9. Nghiệm thu với tư liệu thật | Chưa làm |
 
@@ -40,6 +40,8 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Chữ lớn sau lưng người dẫn (tách người bằng MODNet). Chữ trước tự tránh mặt và vùng nút của TikTok.
 - Sửa trên timeline: nội dung, thời điểm, vị trí, cỡ, kiểu, lớp chữ; đổi hình, dời điểm cắt, tách đoạn, đổi chuyển cảnh. Hoàn tác và làm lại tới 100 bước, còn nguyên khi mở lại ứng dụng.
 - Khung xem thử, bản xem nhanh 540p và bản xuất Full HD do cùng một bộ vẽ tạo ra. Xuất H.264/AAC 30 fps, giọng gốc không bị xử lý ngoài việc cắt khoảng lặng.
+- Chat tiếng Việt trong trang Dựng video: sửa, thêm, xóa, đổi màu, cỡ, vị trí, lớp chữ; đưa chữ về kiểu video mẫu; chèn hoặc bỏ cảnh; cho người dẫn hiện lại; chuyển cảnh; cắt khoảng lặng hoặc một khoảng thời gian; hoàn tác, xem nhanh, xuất. Mỗi tin nhắn là một phiên bản timeline.
+- Chat hỏi lại trước khi đổi giá, số liệu, pháp lý, cắt mất lời nói hoặc xóa nhiều chữ; từ chối câu mẫu còn chỗ trống như `[khu vực]`; một vế không làm được thì không vế nào được áp dụng.
 - Video HDR được đưa về màu thường khi tạo bản xem thử và khi xuất (cần FFmpeg có `zscale`).
 
 ### Kiểm thử đã chạy
@@ -50,7 +52,8 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Loại cảnh: 38 khung hình nhà trong video mẫu, tự gán nhãn: đúng 31, tự nhận chưa chắc 5, đoán sai 2. Nhà kiểu Mỹ, chưa thử nhà phố Việt Nam.
 - Xuất thật qua ứng dụng: đúng kích thước, thời lượng, màu nguồn; tiếng bíp mỗi giây không lệch quá 0,05 giây; bỏ khoảng lặng không mất từ nào; mọi chữ trước đều nằm ngoài khung mặt.
 - Video 27 giây với người dẫn thật (lấy từ video mẫu) và giọng tổng hợp: xuất Full HD mất khoảng 1 phút, bản xem nhanh khoảng 22 giây trên máy 4 nhân. Đã xem từng khung quanh điểm cắt và lúc chữ hiện.
-- 56 bài kiểm thử backend với FFmpeg và mô hình thật: đạt.
+- Chat: 114 câu lệnh viết sẵn, gồm 21 câu phải từ chối, đều hiểu đúng sau khi sửa luật. Con số này không phải độ chính xác thực tế vì câu và luật do cùng một người viết. Ở lần chạy đầu, trước khi sửa luật theo chúng, đúng 97/115: 9 câu bị từ chối dù đáng lẽ làm được, 9 câu sẽ sửa sai. Một câu dài vẫn chưa hiểu và bị từ chối.
+- 179 bài kiểm thử backend với FFmpeg và mô hình thật: đạt. Đã chat thử trên Chromium cỡ máy tính và điện thoại với dự án 27 giây: mỗi câu trả lời dưới 0,1 giây, trừ câu đầu 1,4 giây.
 - Đi hết luồng trên Chromium ở cỡ máy tính và điện thoại: tạo dự án, tải video HEVC và H.264, tệp hỏng, tệp sai loại, phát video, xóa.
 - Mới chạy trên Linux. Chưa thử trên Windows/macOS, với video quay thẳng từ điện thoại, với video mẫu tiếng Việt thật, hoặc với tệp nhiều GB.
 
@@ -67,6 +70,7 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Video HDR mới thử với hình tạo sẵn, chưa thử với file iPhone thật. Bản xem thử tạo trước bản cập nhật này vẫn nhạt màu.
 - Chưa có nhạc nền và hiệu ứng âm thanh. Chưa làm chữ nằm trên mặt đường, nét vẽ phát sáng hay đồ họa bản đồ như trong video mẫu.
 - Chữ sáng được thêm bóng nhẹ để đọc được trên nền sáng, kể cả khi video mẫu đo không thấy bóng. Sửa mục Bóng đổ của phong cách thì theo số bạn đặt.
+- Chat hiểu theo luật: cách nói lạ sẽ bị từ chối, thỉnh thoảng có thể hiểu nhầm (hoàn tác được). Mỗi vế chỉ nhắm một chỗ. Chưa đổi được font, âm lượng, tốc độ, độ sáng bằng chat. Chưa so sánh được hai phiên bản cạnh nhau.
 - Timeline chưa kéo thả được bằng chuột: sửa bằng ô nhập.
 - Chưa có đăng nhập, chỉ hợp để chạy trên một máy.
 - Muốn dùng khi máy tính tắt thì cần máy chủ. Gói cloud miễn phí thường quá nhỏ cho xử lý video và có thể phát sinh phí; chưa bật dịch vụ nào.
@@ -79,14 +83,16 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Kế hoạch ghép cảnh được tính lại mỗi lần đọc từ lời dẫn, nhãn cảnh và lựa chọn của người dùng, nên không bao giờ lệch với chúng.
 - Hình được ghép từng khung bằng OpenCV/Pillow rồi đưa vào FFmpeg, thay vì chuỗi filter của FFmpeg: cần để giãn chữ, chuyển màu, đặt chữ sau người và để xem thử giống hệt bản xuất.
 - Tách người: MODNet (Apache-2.0, 26 MB) giữ được người đứng xa, 64 ms mỗi khung. Bản nhẹ của MediaPipe nhanh hơn nhưng viền bẩn; Robust Video Matting có giấy phép GPL nên không dùng.
+- Chat dùng luật thay vì mô hình ngôn ngữ như tài liệu gợi ý. Đã đo hai mô hình chạy trên máy với 20 câu lệnh: Qwen3 1.7B đúng 5 (RAM 4,2 GB), Qwen3 4B đúng 12 (RAM 8 GB, 2,7 giây mỗi câu), và khi sai thì thường sửa nhầm chứ không từ chối. Mô hình lớn hơn cần card đồ họa; có thể thêm sau, vì mọi câu đều được đổi về cùng một danh sách lệnh trong `backend/app/commands.py`.
 - Giữ React, TypeScript, Vite, Tailwind, FastAPI, SQLite, FFmpeg như tài liệu đề xuất.
 - Hàng đợi là một luồng trong ứng dụng, trạng thái lưu ở SQLite: không cần cài thêm Redis/Celery, và xử lý từng tệp một để hợp máy yếu.
 - Upload gửi thẳng nội dung tệp thay vì multipart, tránh ghi video lớn hai lần ra đĩa.
 
 ## Kế hoạch tiếp theo
 
-1. **Giai đoạn 7:** đổi câu lệnh tiếng Việt thành các thao tác có sẵn trong `backend/app/edits.py`, dùng chung lịch sử hoàn tác.
-2. **Giai đoạn 8:** cài được như ứng dụng (PWA).
+1. **Giai đoạn 8:** cài được như ứng dụng (PWA).
+2. Nhạc nền và hiệu ứng âm thanh do người dùng tự cung cấp.
+3. **Giai đoạn 9:** nghiệm thu với tư liệu thật.
 
 Cần từ người dùng: một video người dẫn và 3–5 clip căn nhà, cùng cấu hình máy tính (hệ điều hành, RAM, card đồ họa) để kiểm tra với tư liệu thật và chọn cỡ mô hình.
 
