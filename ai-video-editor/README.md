@@ -2,7 +2,7 @@
 
 Ứng dụng dựng video bất động sản theo video mẫu, chạy trên máy tính cá nhân. Không dùng dịch vụ trả phí, không gửi video ra ngoài.
 
-Hiện mới có phần nền tảng và quản lý tư liệu. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hiện có quản lý tư liệu và phân tích phong cách video mẫu; chưa dựng được video. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Cài đặt
 
@@ -20,6 +20,12 @@ python start.py
 ```
 
 Lần đầu lệnh này cần mạng để tải thư viện. Sau đó mở http://localhost:8000.
+
+## Phân tích video mẫu
+
+Tải video mẫu vào mục C của dự án rồi bấm "Phân tích phong cách". Lần đầu ứng dụng tải khoảng 65 MB mô hình đọc chữ và font miễn phí về `data/resources/`, sau đó chạy ngoại tuyến. Chỉ có tải xuống, video không rời khỏi máy. Video 40 giây mất khoảng 2 đến 3 phút trên máy 4 nhân, không cần card đồ họa.
+
+Mô hình: PP-OCRv6 của PaddlePaddle và bản tinh chỉnh tiếng Việt `antialberteinstein/PP-OCRv6-small-rec-vi` (đều Apache-2.0). Bản tiếng Việt được huấn luyện trên VinText, bộ dữ liệu công bố cho mục đích nghiên cứu: nên xem điều khoản đó trước khi bán ứng dụng này. Font từ Google Fonts (SIL OFL 1.1).
 
 ## Dữ liệu
 
@@ -41,9 +47,11 @@ Mọi thứ nằm trong `ai-video-editor/data/` (không đưa lên Git). Video g
 
 ```
 .venv/bin/pip install -r backend/requirements-dev.txt
-cd backend && ../.venv/bin/pytest
+cd backend && AVE_TEST_RESOURCES=../data/resources ../.venv/bin/pytest
 cd backend && ../.venv/bin/uvicorn app.main:create_app --factory --reload
 cd frontend && npm run dev
 ```
+
+`AVE_TEST_RESOURCES` để kiểm thử dùng lại mô hình đã tải; bỏ đi thì mỗi lần chạy sẽ tải lại.
 
 Trên Windows thay `.venv/bin/` bằng `.venv\Scripts\`.

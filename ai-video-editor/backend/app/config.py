@@ -25,3 +25,10 @@ class Settings:
 
     def project_dir(self, project_id: str) -> Path:
         return self.data_dir / "projects" / project_id
+
+    def style_dir(self, style_id: str) -> Path:
+        return self.data_dir / "styles" / style_id
+
+    @property
+    def resources_dir(self) -> Path:
+        return self.data_dir / "resources"

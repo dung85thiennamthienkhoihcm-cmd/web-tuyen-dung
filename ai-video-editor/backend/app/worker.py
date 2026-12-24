@@ -1,15 +1,17 @@
-"""Hàng đợi xử lý tư liệu: một luồng, lần lượt từng tệp để máy cấu hình thấp vẫn chạy được.
+"""Hàng đợi xử lý tư liệu và phân tích phong cách: một luồng, lần lượt từng tệp để máy cấu hình thấp vẫn chạy được.
 
-Trạng thái nằm trong bảng assets nên tắt app giữa chừng rồi mở lại sẽ làm tiếp.
+Trạng thái nằm trong bảng assets và styles nên tắt app giữa chừng rồi mở lại sẽ làm tiếp.
 """
 import json
 import logging
+import shutil
 import subprocess
 import tempfile
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import media
+from . import media, resources
 from .config import Settings
 from .db import Database
 
@@ -34,7 +36,8 @@ class Worker:
 
     def start(self) -> None:
         with self.db.connect() as c:
-            c.execute("UPDATE assets SET status = 'queued', progress = 0 WHERE status = 'processing'")
+            for table in ("assets", "styles"):
+                c.execute(f"UPDATE {table} SET status = 'queued', progress = 0 WHERE status = 'processing'")
         self._thread.start()
         self.wake()
 
@@ -48,12 +51,12 @@ class Worker:
     def wake(self) -> None:
         self._wake.set()
 
-    def cancel(self, asset_ids: list[str]) -> None:
+    def cancel(self, ids: list[str]) -> None:
         """Dừng việc đang chạy trên các tệp này và chờ nhả file. Gọi sau khi đã xóa dòng trong DB."""
         with self._idle:
-            if self._current in asset_ids:
+            if self._current in ids:
                 self._kill()
-                self._idle.wait_for(lambda: self._current not in asset_ids, timeout=10)
+                self._idle.wait_for(lambda: self._current not in ids, timeout=10)
 
     def _kill(self) -> None:
         self._cancelled = True
@@ -63,19 +66,20 @@ class Worker:
     def _loop(self) -> None:
         while not self._stopping.is_set():
             self._wake.clear()
-            row = self._claim()
-            if row is None:
+            claimed = self._claim()
+            if claimed is None:
                 self._wake.wait()
                 continue
+            table, row = claimed
             try:
-                self._process_asset(row)
+                (self._process_asset if table == "assets" else self._analyse_style)(row)
             except Cancelled:
                 log.info("Đã dừng xử lý %s", row["id"])
             except media.MediaError as e:
-                self._fail(row["id"], str(e))
+                self._fail(table, row["id"], str(e))
             except Exception:
                 log.exception("Lỗi xử lý %s", row["id"])
-                self._fail(row["id"], "Lỗi không mong muốn khi xử lý, xem nhật ký của ứng dụng.")
+                self._fail(table, row["id"], "Lỗi không mong muốn khi xử lý, xem nhật ký của ứng dụng.")
             finally:
                 with self._idle:
                     self._current = None
@@ -84,16 +88,53 @@ class Worker:
     def _claim(self):
         # Giữ khóa suốt quá trình nhận việc để cancel() không lọt vào giữa.
         with self._lock, self.db.connect() as c:
-            row = c.execute("SELECT * FROM assets WHERE status = 'queued' ORDER BY created_at LIMIT 1").fetchone()
-            if row:
-                c.execute("UPDATE assets SET status = 'processing', progress = 0, error = NULL WHERE id = ?", (row["id"],))
-                self._current = row["id"]
-                self._cancelled = False
-            return row
+            for table in ("assets", "styles"):  # video trước, phân tích sau
+                row = c.execute(f"SELECT * FROM {table} WHERE status = 'queued' ORDER BY created_at LIMIT 1").fetchone()
+                if row:
+                    c.execute(f"UPDATE {table} SET status = 'processing', progress = 0, error = NULL WHERE id = ?", (row["id"],))
+                    self._current = row["id"]
+                    self._cancelled = False
+                    return table, row
+            return None
 
-    def _fail(self, asset_id: str, message: str) -> None:
+    def _fail(self, table: str, row_id: str, message: str) -> None:
         with self.db.connect() as c:
-            c.execute("UPDATE assets SET status = 'failed', error = ? WHERE id = ?", (message, asset_id))
+            c.execute(f"UPDATE {table} SET status = 'failed', error = ? WHERE id = ?", (message, row_id))
+
+    def _analyse_style(self, row) -> None:
+        from .analysis import analyse  # nạp OpenCV và ONNX chỉ khi cần
+
+        style_id, folder = row["id"], self.settings.style_dir(row["id"])
+        with self.db.connect() as c:
+            asset = c.execute("SELECT * FROM assets WHERE id = ?", (row["source_asset_id"],)).fetchone()
+        if asset is None:
+            raise media.MediaError("Video mẫu đã bị xóa.")
+        last = ("", 0.0)
+
+        def progress(stage: str, done: float) -> None:
+            nonlocal last
+            if self._cancelled or self._stopping.is_set():
+                raise Cancelled
+            if stage != last[0] or done - last[1] >= 0.01:
+                last = (stage, done)
+                with self.db.connect() as c:
+                    c.execute("UPDATE styles SET stage = ?, progress = ? WHERE id = ?", (stage, done, style_id))
+
+        try:
+            resources.ensure(self.settings.resources_dir, lambda f: progress("Tải mô hình và font (chỉ lần đầu)", f))
+            source = self.settings.project_dir(asset["project_id"]) / "originals" / asset["stored_name"]
+            dna = analyse(source, json.loads(asset["metadata"]), self.settings.resources_dir, folder, progress)
+            with self.db.connect() as c:
+                saved = c.execute(
+                    "UPDATE styles SET status = 'ready', stage = '', progress = 1, dna = ?, updated_at = ? WHERE id = ?",
+                    (dna.model_dump_json(), datetime.now(timezone.utc).isoformat(), style_id)).rowcount
+                if saved:
+                    c.execute("UPDATE projects SET style_id = ? WHERE id = ? AND style_id IS NULL", (style_id, asset["project_id"]))
+        finally:
+            with self.db.connect() as c:
+                exists = c.execute("SELECT 1 FROM styles WHERE id = ?", (style_id,)).fetchone()
+            if not exists:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def _process_asset(self, row) -> None:
         folder = self.settings.project_dir(row["project_id"])

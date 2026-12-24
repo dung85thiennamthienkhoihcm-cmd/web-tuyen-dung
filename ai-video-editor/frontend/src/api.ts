@@ -25,6 +25,7 @@ export interface Project {
   id: string;
   name: string;
   aspect_ratio: AspectRatio;
+  style_id: string | null;
   updated_at: string;
 }
 export type ProjectSummary = Project & { asset_count: number };
@@ -96,3 +97,87 @@ export const formatDuration = (s: number) => {
   const t = Math.round(s);
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };
+
+export interface Attr<T> {
+  value: T;
+  confidence: number;
+  source: "measured" | "estimated" | "user";
+}
+export type AnimationKind =
+  | "none" | "fade" | "scale_up" | "scale_down" | "slide_up" | "slide_down" | "slide_left" | "slide_right" | "blur";
+export interface TextAnimation {
+  kind: AnimationKind;
+  duration: number;
+  easing: "linear" | "ease_out" | "ease_in";
+}
+export interface Range {
+  low: number;
+  high: number;
+}
+export interface Sample {
+  text: string;
+  word: string;
+  start: number;
+  end: number;
+  box: [number, number, number, number];
+  frame: string | null;
+}
+export interface TextStyle {
+  id: string;
+  name: string;
+  font: Attr<string>;
+  weight: Attr<number>;
+  size: Attr<number>;
+  tracking: Attr<number>;
+  line_height: Attr<number>;
+  letter_case: Attr<"upper" | "title" | "lower" | "mixed">;
+  color: Attr<string>;
+  gradient: Attr<{ direction: "horizontal" | "vertical"; start: string; end: string } | null>;
+  stroke: Attr<{ color: string; width: number } | null>;
+  shadow: Attr<number>;
+  x: Attr<number>;
+  y: Attr<number>;
+  align: Attr<"left" | "center" | "right">;
+  rotation: Attr<number>;
+  layer: Attr<"front" | "behind_person">;
+  reveal: Attr<"line" | "word">;
+  animation_in: Attr<TextAnimation>;
+  animation_out: Attr<TextAnimation>;
+  duration: Attr<Range>;
+  words: Attr<Range>;
+  screen_time: number;
+  samples: Sample[];
+}
+export interface StyleDNA {
+  duration: number;
+  aspect_ratio: number;
+  text_styles: TextStyle[];
+  text_colors: Attr<string[]>;
+  background_colors: Attr<string[]>;
+  cuts: number[];
+  shot_length: Attr<Range>;
+  average_shot: Attr<number>;
+  transitions: Attr<{ kind: "cut" | "blur" | "flash" | "fade_black"; count: number; share: number; duration: number }[]>;
+  text_coverage: Attr<number>;
+  loudness: Attr<number | null>;
+  notes: string[];
+}
+export interface StyleSummary {
+  id: string;
+  name: string;
+  source_asset_id: string | null;
+  source_name: string;
+  status: Asset["status"];
+  stage: string;
+  progress: number;
+  error: string | null;
+  updated_at: string;
+}
+export type Style = StyleSummary & { dna: StyleDNA | null };
+export interface FontInfo {
+  id: string;
+  family: string;
+  category: "sans" | "serif" | "script" | "display";
+  italic: boolean;
+  weights: number[];
+}

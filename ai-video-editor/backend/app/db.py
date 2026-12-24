@@ -32,6 +32,22 @@ MIGRATIONS = [
     CREATE UNIQUE INDEX one_presenter_one_reference
         ON assets(project_id, role) WHERE role IN ('presenter', 'reference');
     """,
+    """
+    CREATE TABLE styles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        source_asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+        source_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued', 'processing', 'ready', 'failed')),
+        stage TEXT NOT NULL DEFAULT '',
+        progress REAL NOT NULL DEFAULT 0,
+        error TEXT,
+        dna TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    ALTER TABLE projects ADD COLUMN style_id TEXT REFERENCES styles(id) ON DELETE SET NULL;
+    """,
 ]
 
 

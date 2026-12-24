@@ -4,29 +4,38 @@ import { Alert } from "./Alert";
 import { api, formatBytes, type Health } from "./api";
 import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
+import { StyleList } from "./StyleList";
+import { StylePage } from "./StylePage";
 import "./style.css";
 
-const currentProject = () => location.hash.match(/^#\/du-an\/(\w+)$/)?.[1] ?? null;
+function currentPage() {
+  const [, page, id] = location.hash.split("/");
+  return { page, id };
+}
 
 function App() {
-  const [projectId, setProjectId] = useState(currentProject);
+  const [{ page, id }, setPage] = useState(currentPage);
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const onHash = () => setProjectId(currentProject());
+    const onHash = () => setPage(currentPage());
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
   useEffect(() => {
     api<Health>("/health").then(setHealth, (e: Error) => setError(e.message));
-  }, [projectId]);
+  }, [page, id]);
 
   return (
     <>
       <header className="border-b border-stone-300 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 px-4 py-3">
-          <a href="#/" className="text-lg font-bold">AI Video Editor Pro</a>
+          <nav className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <a href="#/" className="text-lg font-bold">AI Video Editor Pro</a>
+            <a href="#/" className="font-medium hover:underline">Dự án</a>
+            <a href="#/phong-cach" className="font-medium hover:underline">Phong cách</a>
+          </nav>
           {health && <span className="text-sm text-stone-600">Ổ đĩa còn trống {formatBytes(health.disk_free_bytes)}</span>}
         </div>
       </header>
@@ -35,7 +44,10 @@ function App() {
         {health?.status === "degraded" && (
           <Alert>Máy chưa cài FFmpeg nên chưa xử lý được video. Xem cách cài trong README.md.</Alert>
         )}
-        {projectId ? <ProjectPage key={projectId} id={projectId} health={health} /> : <ProjectList />}
+        {page === "du-an" && id ? <ProjectPage key={id} id={id} health={health} />
+          : page === "phong-cach" && id ? <StylePage key={id} id={id} />
+          : page === "phong-cach" ? <StyleList />
+          : <ProjectList />}
       </main>
     </>
   );

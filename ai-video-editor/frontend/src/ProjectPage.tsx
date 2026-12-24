@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "./Alert";
-import { api, formatBytes, formatDuration, uploadAsset, type Asset, type AspectRatio, type Health, type ProjectDetail, type Role } from "./api";
+import { api, formatBytes, formatDuration, uploadAsset, type Asset, type AspectRatio, type Health, type ProjectDetail, type Role, type StyleSummary } from "./api";
+import { Progress } from "./Progress";
 import { RATIOS } from "./ProjectList";
 
 const SLOTS: { role: Role; title: string; hint: string }[] = [
@@ -19,6 +20,7 @@ interface Upload {
 
 export function ProjectPage({ id, health }: { id: string; health: Health | null }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
+  const [styles, setStyles] = useState<StyleSummary[]>([]);
   const [error, setError] = useState("");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const queue = useRef<Upload[]>([]);
@@ -26,12 +28,14 @@ export function ProjectPage({ id, health }: { id: string; health: Health | null 
   const nextKey = useRef(1);
 
   const load = useCallback(
-    () => api<ProjectDetail>(`/projects/${id}`).then((p) => { setProject(p); setError(""); }, (e: Error) => setError(e.message)),
+    () => Promise.all([api<ProjectDetail>(`/projects/${id}`), api<StyleSummary[]>("/styles")])
+      .then(([p, s]) => { setProject(p); setStyles(s); setError(""); }, (e: Error) => setError(e.message)),
     [id],
   );
   useEffect(() => { load(); }, [load]);
 
-  const working = project?.assets.some((a) => a.status === "queued" || a.status === "processing");
+  const busy = (x: { status: string }) => x.status === "queued" || x.status === "processing";
+  const working = project?.assets.some((a) => busy(a) || styles.some((s) => s.source_asset_id === a.id && busy(s)));
   useEffect(() => {
     if (!working) return;
     const timer = setInterval(load, 1000);
@@ -145,6 +149,9 @@ export function ProjectPage({ id, health }: { id: string; health: Health | null 
                       onDelete={() => confirm(`Xóa "${a.original_name}" khỏi dự án?`) && act(api(`/assets/${a.id}`, "DELETE"))}
                       onRetry={() => act(api(`/assets/${a.id}/retry`, "POST"))} />
                   ))}
+                  {slot.role === "reference" && (
+                    <StylePanel project={project} styles={styles} asset={assets.find((a) => a.status === "ready")} act={act} />
+                  )}
                 </section>
               );
             })}
@@ -152,6 +159,51 @@ export function ProjectPage({ id, health }: { id: string; health: Health | null 
         </>
       )}
     </>
+  );
+}
+
+function StylePanel({ project, styles, asset, act }: {
+  project: ProjectDetail; styles: StyleSummary[]; asset?: Asset; act: (work: Promise<unknown>) => void;
+}) {
+  const own = asset ? styles.filter((s) => s.source_asset_id === asset.id) : [];
+  const running = own.find((s) => s.status === "queued" || s.status === "processing");
+  const failed = own.find((s) => s.status === "failed");
+  const ready = styles.filter((s) => s.status === "ready");
+  const analysed = own.some((s) => s.status === "ready");
+  return (
+    <div className="mt-4 space-y-3">
+      {running && (
+        <div className="rounded-md bg-white p-3 text-sm">
+          <Progress label={running.stage || "Đang chờ phân tích"} value={running.progress} />
+          <button className="btn-quiet -ml-3" onClick={() => act(api(`/styles/${running.id}`, "DELETE"))}>Dừng phân tích</button>
+        </div>
+      )}
+      {!running && failed && (
+        <div className="rounded-md bg-white p-3 text-sm">
+          <p role="alert" className="text-red-800">{failed.error}</p>
+          <button className="btn-quiet -ml-3" onClick={() => act(api(`/styles/${failed.id}/retry`, "POST"))}>Thử lại</button>
+          <button className="btn-quiet" onClick={() => act(api(`/styles/${failed.id}`, "DELETE"))}>Bỏ qua</button>
+        </div>
+      )}
+      {asset && !running && !failed && (
+        <button className={analysed ? "btn-quiet -ml-3" : "btn w-full"} onClick={() => act(api(`/assets/${asset.id}/analyse`, "POST"))}>
+          {analysed ? "Phân tích lại video này" : "Phân tích phong cách"}
+        </button>
+      )}
+      {ready.length > 0 && (
+        <label className="block text-sm font-medium">
+          Phong cách dùng cho dự án
+          <select className="field mt-1 text-base font-normal" value={project.style_id ?? ""}
+            onChange={(e) => act(api(`/projects/${project.id}`, "PATCH", { style_id: e.target.value || null }))}>
+            <option value="">Chưa chọn</option>
+            {ready.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      )}
+      {project.style_id && (
+        <a href={`#/phong-cach/${project.style_id}`} className="inline-block font-medium text-teal-800 hover:underline">Xem và sửa phong cách</a>
+      )}
+    </div>
   );
 }
 
@@ -171,16 +223,6 @@ function Picker({ label, multiple, accept, onFiles }: {
       <input type="file" className="sr-only" aria-label={`Chọn video cho ${label}`} multiple={multiple} accept={accept}
         onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
     </label>
-  );
-}
-
-function Progress({ label, value }: { label: string; value: number }) {
-  const percent = Math.round(value * 100);
-  return (
-    <div className="mt-1">
-      <span className="text-stone-700 tabular-nums">{label} {percent}%</span>
-      <progress className="block h-2 w-full accent-teal-800" aria-label={label} max={100} value={percent} />
-    </div>
   );
 }
 

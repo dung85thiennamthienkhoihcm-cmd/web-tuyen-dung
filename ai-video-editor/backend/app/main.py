@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
@@ -21,6 +22,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import Settings
 from .db import Database
+from .dna import StyleDNA
+from .fonts import FONTS
 from .media import ALLOWED_EXTENSIONS
 from .worker import Worker
 
@@ -39,6 +42,20 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: Name | None = None
     aspect_ratio: AspectRatio | None = None
+    style_id: str | None = None
+
+
+class StyleUpdate(BaseModel):
+    name: Name | None = None
+    dna: StyleDNA | None = None
+
+
+def style_json(row, full: bool = True) -> dict:
+    data = {k: row[k] for k in (
+        "id", "name", "source_asset_id", "source_name", "status", "stage", "progress", "error", "created_at", "updated_at")}
+    if full:
+        data["dna"] = json.loads(row["dna"]) if row["dna"] else None
+    return data
 
 
 def now() -> str:
@@ -115,6 +132,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Không tìm thấy tệp.")
         return row
 
+    def get_style(c, style_id: str):
+        row = c.execute("SELECT * FROM styles WHERE id = ?", (style_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Không tìm thấy phong cách.")
+        return row
+
+    def drop_unfinished_styles(c, asset_ids: list[str]) -> list[str]:
+        """Phân tích đang dở mà mất video nguồn thì không thể xong; phong cách đã xong vẫn được giữ."""
+        marks = ",".join("?" * len(asset_ids))
+        where = f"FROM styles WHERE status != 'ready' AND source_asset_id IN ({marks})"
+        ids = [r["id"] for r in c.execute(f"SELECT id {where}", asset_ids)]
+        c.execute(f"DELETE {where}", asset_ids)
+        return ids
+
     @app.get("/api/health")
     def health():
         ffmpeg, ffprobe = tool_version("ffmpeg"), tool_version("ffprobe")
@@ -140,7 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def create_project(body: ProjectCreate):
         project_id, at = uuid.uuid4().hex, now()
         with db.connect() as c:
-            c.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?)", (project_id, body.name, body.aspect_ratio, at, at))
+            c.execute("INSERT INTO projects (id, name, aspect_ratio, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", (project_id, body.name, body.aspect_ratio, at, at))
             return dict(get_project(c, project_id))
 
     @app.get("/api/projects/{project_id}")
@@ -154,9 +185,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def update_project(project_id: str, body: ProjectUpdate):
         with db.connect() as c:
             old = get_project(c, project_id)
+            style_id = body.style_id if "style_id" in body.model_fields_set else old["style_id"]
+            if style_id and get_style(c, style_id)["status"] != "ready":
+                raise HTTPException(409, "Phong cách này chưa phân tích xong.")
             c.execute(
-                "UPDATE projects SET name = ?, aspect_ratio = ?, updated_at = ? WHERE id = ?",
-                (body.name or old["name"], body.aspect_ratio or old["aspect_ratio"], now(), project_id),
+                "UPDATE projects SET name = ?, aspect_ratio = ?, style_id = ?, updated_at = ? WHERE id = ?",
+                (body.name or old["name"], body.aspect_ratio or old["aspect_ratio"], style_id, now(), project_id),
             )
             return dict(get_project(c, project_id))
 
@@ -165,6 +199,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with db.connect() as c:
             get_project(c, project_id)
             ids = [r["id"] for r in c.execute("SELECT id FROM assets WHERE project_id = ?", (project_id,))]
+            ids += drop_unfinished_styles(c, ids)
             c.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         worker.cancel(ids)
         remove_tree(settings.project_dir(project_id))
@@ -241,9 +276,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def delete_asset(asset_id: str):
         with db.connect() as c:
             row = get_asset(c, asset_id)
+            styles = drop_unfinished_styles(c, [asset_id])
             c.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
             c.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now(), row["project_id"]))
-        worker.cancel([asset_id])
+        worker.cancel([asset_id, *styles])
         folder = settings.project_dir(row["project_id"])
         remove_file(folder / "originals" / row["stored_name"])
         for suffix in (".jpg", ".mp4"):
@@ -270,6 +306,98 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not path.exists():
             raise HTTPException(404, "Tệp xem thử chưa sẵn sàng.")
         return FileResponse(path)
+
+    @app.post("/api/assets/{asset_id}/analyse", status_code=201)
+    def analyse_asset(asset_id: str):
+        with db.connect() as c:
+            asset = get_asset(c, asset_id)
+            if asset["role"] != "reference" or asset["status"] != "ready":
+                raise HTTPException(409, "Chỉ phân tích được video mẫu đã xử lý xong.")
+            if c.execute("SELECT 1 FROM styles WHERE source_asset_id = ? AND status IN ('queued', 'processing')", (asset_id,)).fetchone():
+                raise HTTPException(409, "Video mẫu này đang được phân tích.")
+            style_id, at = uuid.uuid4().hex, now()
+            name = Path(asset["original_name"]).stem[:120] or "Phong cách"
+            c.execute(
+                """INSERT INTO styles (id, name, source_asset_id, source_name, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'queued', ?, ?)""", (style_id, name, asset_id, asset["original_name"], at, at))
+            result = style_json(get_style(c, style_id))
+        worker.wake()
+        return result
+
+    @app.get("/api/styles")
+    def list_styles():
+        with db.connect() as c:
+            return [style_json(r, full=False) for r in c.execute("SELECT * FROM styles ORDER BY updated_at DESC")]
+
+    @app.get("/api/styles/{style_id}")
+    def read_style(style_id: str):
+        with db.connect() as c:
+            return style_json(get_style(c, style_id))
+
+    @app.patch("/api/styles/{style_id}")
+    def update_style(style_id: str, body: StyleUpdate):
+        with db.connect() as c:
+            old = get_style(c, style_id)
+            if body.dna and old["status"] != "ready":
+                raise HTTPException(409, "Phong cách này chưa phân tích xong.")
+            c.execute("UPDATE styles SET name = ?, dna = ?, updated_at = ? WHERE id = ?",
+                      (body.name or old["name"], body.dna.model_dump_json() if body.dna else old["dna"], now(), style_id))
+            return style_json(get_style(c, style_id))
+
+    @app.post("/api/styles/{style_id}/duplicate", status_code=201)
+    def duplicate_style(style_id: str):
+        with db.connect() as c:
+            old = get_style(c, style_id)
+            if old["status"] != "ready":
+                raise HTTPException(409, "Phong cách này chưa phân tích xong.")
+            new_id, at = uuid.uuid4().hex, now()
+            if settings.style_dir(style_id).exists():
+                shutil.copytree(settings.style_dir(style_id), settings.style_dir(new_id))
+            c.execute(
+                """INSERT INTO styles (id, name, source_asset_id, source_name, status, progress, dna, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'ready', 1, ?, ?, ?)""",
+                (new_id, old["name"][:110] + " (bản sao)", old["source_asset_id"], old["source_name"], old["dna"], at, at))
+            return style_json(get_style(c, new_id))
+
+    @app.post("/api/styles/{style_id}/retry")
+    def retry_style(style_id: str):
+        with db.connect() as c:
+            if get_style(c, style_id)["status"] != "failed":
+                raise HTTPException(409, "Chỉ thử lại được phân tích bị lỗi.")
+            c.execute("UPDATE styles SET status = 'queued', progress = 0, error = NULL WHERE id = ?", (style_id,))
+            result = style_json(get_style(c, style_id))
+        worker.wake()
+        return result
+
+    @app.delete("/api/styles/{style_id}", status_code=204)
+    def delete_style(style_id: str):
+        with db.connect() as c:
+            get_style(c, style_id)
+            c.execute("DELETE FROM styles WHERE id = ?", (style_id,))
+        worker.cancel([style_id])
+        remove_tree(settings.style_dir(style_id))
+
+    @app.get("/api/styles/{style_id}/frames/{name}")
+    def style_frame(style_id: str, name: Annotated[str, PathParam(pattern=r"^[a-z0-9-]+\.jpg$")]):
+        with db.connect() as c:
+            get_style(c, style_id)
+        path = settings.style_dir(style_id) / name
+        if not path.exists():
+            raise HTTPException(404, "Không có ảnh này.")
+        return FileResponse(path)
+
+    @app.get("/api/fonts")
+    def list_fonts():
+        return [{"id": f.id, "family": f.family, "category": f.category, "italic": f.italic, "weights": f.weights}
+                for f in FONTS.values()]
+
+    @app.get("/api/fonts/{font_id}")
+    def font_file(font_id: str):
+        font = FONTS.get(font_id)
+        path = settings.resources_dir / font.file if font else None
+        if path is None or not path.exists():
+            raise HTTPException(404, "Chưa có font này trên máy.")
+        return FileResponse(path, media_type="font/ttf")
 
     if settings.frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True))
