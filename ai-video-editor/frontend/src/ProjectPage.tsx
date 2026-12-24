@@ -124,7 +124,10 @@ export function ProjectPage({ id, health }: { id: string; health: Health | null 
             </div>
           </div>
           {project.assets.some((a) => a.role === "presenter" && a.status === "ready") && (
-            <a href={`#/du-an/${id}/ghep-canh`} className="btn mb-6 inline-block">Lời dẫn và ghép cảnh</a>
+            <div className="mb-6 flex flex-wrap gap-2">
+              <a href={`#/du-an/${id}/ghep-canh`} className="btn">Lời dẫn và ghép cảnh</a>
+              <a href={`#/du-an/${id}/dung`} className="btn">Dựng video</a>
+            </div>
           )}
           <div className="grid gap-8 lg:grid-cols-3 lg:gap-6">
             {SLOTS.map((slot) => {

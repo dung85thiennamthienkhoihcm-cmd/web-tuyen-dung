@@ -2,6 +2,7 @@
 import json
 import subprocess
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -67,6 +68,8 @@ def probe(path: Path) -> dict:
         "fps": _fps(video.get("avg_frame_rate")) or _fps(video.get("r_frame_rate")),
         "video_codec": video.get("codec_name"),
         "pixel_format": video.get("pix_fmt"),
+        "color_space": video.get("color_space"),
+        "color_transfer": video.get("color_transfer"),
         "hdr": video.get("color_transfer") in ("smpte2084", "arib-std-b67"),
         "has_audio": audio is not None,
         "audio_codec": audio.get("codec_name") if audio else None,
@@ -75,20 +78,35 @@ def probe(path: Path) -> dict:
     }
 
 
-def make_thumbnail(source: Path, target: Path, duration: float, run: Callable) -> None:
+@lru_cache(maxsize=1)
+def _has_zscale() -> bool:
+    listed = subprocess.run(["ffmpeg", "-v", "error", "-filters"], capture_output=True, text=True).stdout
+    return " zscale " in listed
+
+
+def tone_map(meta: dict) -> str:
+    """Đoạn filter đưa HDR (HLG/PQ của điện thoại) về màu thường. Bản FFmpeg thiếu zscale thì giữ nguyên."""
+    if not meta.get("hdr") or not _has_zscale():
+        return ""
+    transfer = meta.get("color_transfer") or "arib-std-b67"
+    return (f",zscale=tin={transfer}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
+            "tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+
+
+def make_thumbnail(source: Path, target: Path, meta: dict, run: Callable) -> None:
     run([
-        "ffmpeg", "-v", "error", "-nostdin", "-y", *SAFE_INPUT, "-ss", f"{min(1.0, duration / 2):.3f}",
+        "ffmpeg", "-v", "error", "-nostdin", "-y", *SAFE_INPUT, "-ss", f"{min(1.0, meta["duration"] / 2):.3f}",
         "-i", str(source), "-map", "0:V:0", "-frames:v", "1",
-        "-vf", "scale=480:480:force_original_aspect_ratio=decrease", str(target),
+        "-vf", f"scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2{tone_map(meta)}", str(target),
     ])
 
 
-def make_proxy(source: Path, target: Path, run: Callable) -> None:
+def make_proxy(source: Path, target: Path, meta: dict, run: Callable) -> None:
     """Bản xem thử H.264 nhẹ: trình duyệt nào cũng phát được, kể cả khi gốc là HEVC."""
     run([
         "ffmpeg", "-v", "error", "-nostdin", "-y", "-progress", "pipe:1", *SAFE_INPUT, "-i", str(source),
         "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn",
-        "-vf", "scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p",
+        "-vf", f"scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2{tone_map(meta)},format=yuv420p",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
         "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", str(target),
     ])

@@ -6,7 +6,7 @@
   :focus-visible { @apply outline-2 outline-offset-2 outline-teal-700; }
 }
 @layer components {
-  .btn { @apply min-h-11 rounded-md bg-teal-800 px-4 font-medium text-white hover:bg-teal-900; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center rounded-md bg-teal-800 px-4 font-medium text-white hover:bg-teal-900; }
   .btn-quiet { @apply min-h-11 rounded-md px-3 text-sm font-medium text-stone-700 hover:bg-stone-200; }
   .field { @apply min-h-11 w-full rounded-md border border-stone-400 bg-white px-3; }
 }

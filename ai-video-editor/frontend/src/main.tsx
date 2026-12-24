@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Alert } from "./Alert";
 import { api, formatBytes, type Health } from "./api";
 import { MatchPage } from "./MatchPage";
+import { EditorPage } from "./EditorPage";
 import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
 import { StyleList } from "./StyleList";
@@ -46,6 +47,7 @@ function App() {
           <Alert>Máy chưa cài FFmpeg nên chưa xử lý được video. Xem cách cài trong README.md.</Alert>
         )}
         {page === "du-an" && id && tab === "ghep-canh" ? <MatchPage key={id} id={id} />
+          : page === "du-an" && id && tab === "dung" ? <EditorPage key={id} id={id} />
           : page === "du-an" && id ? <ProjectPage key={id} id={id} health={health} />
           : page === "phong-cach" && id ? <StylePage key={id} id={id} />
           : page === "phong-cach" ? <StyleList />

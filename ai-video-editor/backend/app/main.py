@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -13,9 +14,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -24,9 +25,11 @@ from .config import Settings
 from .content import SCENE_LABELS, UNSURE, SceneLabel, SceneList, Transcript
 from .db import Database
 from .dna import StyleDNA
+from .edits import Edit, EditError, apply
 from .fonts import FONTS
 from .matching import make_plan
-from .media import ALLOWED_EXTENSIONS
+from .media import ALLOWED_EXTENSIONS, MediaError
+from .project import footage, load_sources, load_timeline, save_timeline
 from .speech import rewrite
 from .worker import Worker
 
@@ -67,6 +70,26 @@ class SceneUpdate(BaseModel):
 
 class ChoiceUpdate(BaseModel):
     choice: str | None  # "presenter", "<clip>:<cảnh>", hoặc null để máy tự chọn
+
+
+class BuildRequest(BaseModel):
+    cut_silences: bool = True
+    big_titles: bool = True
+
+
+class EditRequest(BaseModel):
+    version: int
+    edit: Edit
+
+
+class RenderRequest(BaseModel):
+    kind: Literal["preview", "export"]
+
+
+EDIT_LABELS = {
+    "edit_text": "Sửa chữ", "add_text": "Thêm chữ", "delete_text": "Xóa chữ", "set_clip": "Đổi hình", "set_transition": "Đổi chuyển cảnh",
+    "move_cut": "Dời điểm cắt", "split_clip": "Tách đoạn hình",
+}
 
 
 def style_json(row, full: bool = True) -> dict:
@@ -221,6 +244,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             get_project(c, project_id)
             ids = [r["id"] for r in c.execute("SELECT id FROM assets WHERE project_id = ?", (project_id,))]
             ids += drop_unfinished_styles(c, ids)
+            ids += [r["id"] for r in c.execute("SELECT id FROM renders WHERE project_id = ?", (project_id,))]
             c.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         worker.cancel(ids)
         remove_tree(settings.project_dir(project_id))
@@ -298,8 +322,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with db.connect() as c:
             row = get_asset(c, asset_id)
             styles = drop_unfinished_styles(c, [asset_id])
-            if row["role"] == "presenter":
-                c.execute("UPDATE projects SET scene_choices = '{}' WHERE id = ?", (row["project_id"],))
+            c.execute("UPDATE renders SET version = NULL WHERE project_id = ?", (row["project_id"],))
+            if row["role"] == "presenter":  # timeline xây trên giọng người này nên không còn dùng được
+                c.execute("UPDATE projects SET scene_choices = '{}', timeline_version = NULL WHERE id = ?", (row["project_id"],))
+                c.execute("DELETE FROM timelines WHERE project_id = ?", (row["project_id"],))
             c.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
             c.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now(), row["project_id"]))
         worker.cancel([asset_id, *styles])
@@ -394,16 +420,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Chưa có ảnh của cảnh này.")
         return FileResponse(path)
 
-    def load_footage(c, project_id: str):
-        """Lời dẫn (nếu đã có) và các cảnh của từng clip."""
-        rows = c.execute(
-            "SELECT * FROM assets WHERE project_id = ? AND content IS NOT NULL ORDER BY created_at", (project_id,)).fetchall()
-        speech = next((r for r in rows if r["role"] == "presenter"), None)
-        clips = {r["id"]: SceneList.model_validate_json(r["content"]).scenes for r in rows if r["role"] == "house"}
-        return (Transcript.model_validate_json(speech["content"]) if speech else None), clips
+    def load_plan_input(c, project_id: str):
+        speaker, clips = footage(c, project_id)
+        return (Transcript.model_validate_json(speaker["content"]) if speaker else None), clips
 
     def plan_json(c, project) -> dict:
-        transcript, clips = load_footage(c, project["id"])
+        transcript, clips = load_plan_input(c, project["id"])
         items = make_plan(transcript, clips, json.loads(project["scene_choices"])) if transcript else []
         return {"items": [i.model_dump() for i in items],
                 "silences": [s.model_dump() for s in transcript.silences] if transcript else []}
@@ -417,7 +439,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def choose_scene(project_id: str, phrase_id: str, body: ChoiceUpdate):
         with db.connect() as c:
             project = get_project(c, project_id)
-            transcript, clips = load_footage(c, project_id)
+            transcript, clips = load_plan_input(c, project_id)
             if transcript is None or not any(p.id == phrase_id for p in transcript.phrases):
                 raise HTTPException(404, "Không tìm thấy câu này.")
             options = {"presenter", *(f"{clip}:{s.id}" for clip, scenes in clips.items() for s in scenes)}
@@ -429,6 +451,131 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 choices[phrase_id] = body.choice
             c.execute("UPDATE projects SET scene_choices = ?, updated_at = ? WHERE id = ?", (json.dumps(choices), now(), project_id))
             return plan_json(c, get_project(c, project_id))
+
+    # ---------- Timeline ----------
+
+    def timeline_json(c, project_id: str) -> dict:
+        project = get_project(c, project_id)
+        version = project["timeline_version"]
+        data = load_timeline(c, project_id)
+        top = c.execute("SELECT MIN(version), MAX(version) FROM timelines WHERE project_id = ?", (project_id,)).fetchone()
+        renders = c.execute("""SELECT id, kind, status, stage, progress, error, version, size_bytes, created_at FROM renders
+                               WHERE project_id = ? ORDER BY created_at DESC""", (project_id,)).fetchall()
+        labels = {r["version"]: r["label"] for r in c.execute(
+            "SELECT version, label FROM timelines WHERE project_id = ? AND version IN (?, ?)", (project_id, version, (version or 0) + 1))}
+        return {"timeline": data.model_dump() if data else None, "version": version,
+                "undo": labels.get(version) if version is not None and version > top[0] else None,
+                "redo": labels.get(version + 1) if version is not None and version < top[1] else None,
+                "renders": [dict(r) for r in renders]}
+
+    @app.get("/api/projects/{project_id}/timeline")
+    def read_timeline(project_id: str):
+        with db.connect() as c:
+            return timeline_json(c, project_id)
+
+    def enqueue(c, project_id: str, kind: str, payload: str, version: int | None) -> None:
+        if c.execute("SELECT 1 FROM renders WHERE project_id = ? AND kind = ? AND status IN ('queued', 'processing')",
+                     (project_id, kind)).fetchone():
+            raise HTTPException(409, "Việc này đang chạy rồi.")
+        c.execute("DELETE FROM renders WHERE project_id = ? AND kind = ? AND status = 'failed'", (project_id, kind))
+        c.execute("INSERT INTO renders (id, project_id, kind, status, payload, version, created_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)",
+                  (uuid.uuid4().hex, project_id, kind, payload, version, now()))
+
+    @app.post("/api/projects/{project_id}/timeline/build")
+    def build_timeline(project_id: str, body: BuildRequest):
+        with db.connect() as c:
+            get_project(c, project_id)
+            if footage(c, project_id)[0] is None:
+                raise HTTPException(409, "Hãy phân tích lời dẫn trước khi dựng.")
+            enqueue(c, project_id, "build", body.model_dump_json(), None)
+            result = timeline_json(c, project_id)
+        worker.wake()
+        return result
+
+    @app.post("/api/projects/{project_id}/timeline/edit")
+    def edit_timeline(project_id: str, body: EditRequest):
+        with db.connect() as c:
+            project = get_project(c, project_id)
+            current = load_timeline(c, project_id)
+            if current is None or project["timeline_version"] != body.version:
+                raise HTTPException(409, "Timeline vừa thay đổi ở nơi khác. Hãy thử lại trên bản mới nhất.")
+            scenes = {(clip, s.id): s for clip, found in footage(c, project_id)[1].items() for s in found}
+            try:
+                changed = apply(current, body.edit, scenes)
+            except EditError as e:
+                raise HTTPException(422, str(e))
+            save_timeline(c, project_id, changed, EDIT_LABELS[body.edit.op])
+            return timeline_json(c, project_id)
+
+    @app.post("/api/projects/{project_id}/timeline/{direction}")
+    def step_timeline(project_id: str, direction: Literal["undo", "redo"]):
+        with db.connect() as c:
+            version = get_project(c, project_id)["timeline_version"]
+            target = None if version is None else version + (1 if direction == "redo" else -1)
+            if not c.execute("SELECT 1 FROM timelines WHERE project_id = ? AND version = ?", (project_id, target)).fetchone():
+                raise HTTPException(409, "Không còn bước nào để " + ("làm lại." if direction == "redo" else "hoàn tác."))
+            c.execute("UPDATE projects SET timeline_version = ? WHERE id = ?", (target, project_id))
+            return timeline_json(c, project_id)
+
+    drawing = threading.Lock()  # mỗi lúc chỉ vẽ một khung xem thử, để kéo thanh thời gian không làm nghẽn máy
+
+    @app.get("/api/projects/{project_id}/timeline/frame")
+    def timeline_frame(project_id: str, t: Annotated[float, Query(ge=0, le=36000)]):
+        from .compose import Composer
+
+        with db.connect() as c:
+            get_project(c, project_id)
+            current = load_timeline(c, project_id)
+            if current is None:
+                raise HTTPException(404, "Chưa có timeline.")
+            current, sources = load_sources(c, settings, project_id, current, True)
+        scale = 540 / min(current.width, current.height)
+        size = tuple(round(v * scale / 2) * 2 for v in (current.width, current.height))
+        with drawing:
+            try:
+                image = Composer(current, sources, size, settings.resources_dir).frame_at(t)
+            except MediaError as e:
+                raise HTTPException(422, str(e))
+        import cv2
+        return Response(cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes(), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/projects/{project_id}/renders")
+    def start_render(project_id: str, body: RenderRequest):
+        with db.connect() as c:
+            project = get_project(c, project_id)
+            current = load_timeline(c, project_id)
+            if current is None:
+                raise HTTPException(409, "Chưa có timeline để xuất.")
+            enqueue(c, project_id, body.kind, current.model_dump_json(), project["timeline_version"])
+            result = timeline_json(c, project_id)
+        worker.wake()
+        return result
+
+    def get_render(c, render_id: str):
+        row = c.execute("SELECT * FROM renders WHERE id = ?", (render_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Không tìm thấy bản dựng này.")
+        return row
+
+    @app.delete("/api/renders/{render_id}", status_code=204)
+    def delete_render(render_id: str):
+        """Hủy việc đang chạy hoặc xóa bản đã xuất."""
+        with db.connect() as c:
+            row = get_render(c, render_id)
+            c.execute("DELETE FROM renders WHERE id = ?", (render_id,))
+        worker.cancel([render_id])
+        remove_file(settings.project_dir(row["project_id"]) / "renders" / f"{render_id}.mp4")
+
+    @app.get("/api/renders/{render_id}/file")
+    def render_file(render_id: str, download: bool = False):
+        with db.connect() as c:
+            row = get_render(c, render_id)
+            name = get_project(c, row["project_id"])["name"]
+        path = settings.project_dir(row["project_id"]) / "renders" / f"{render_id}.mp4"
+        if row["status"] != "ready" or not path.exists():
+            raise HTTPException(404, "Video chưa sẵn sàng.")
+        return FileResponse(path, media_type="video/mp4", filename=f"{name}.mp4" if download else None)
 
     @app.get("/api/scene-labels")
     def scene_labels():

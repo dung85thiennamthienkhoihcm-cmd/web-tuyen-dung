@@ -2,7 +2,7 @@
 
 Ứng dụng dựng video bất động sản theo video mẫu, chạy trên máy tính cá nhân. Không dùng dịch vụ trả phí, không gửi video ra ngoài.
 
-Hiện có quản lý tư liệu, phân tích phong cách video mẫu, nhận diện lời dẫn và ghép cảnh theo lời nói (xem thử được); chưa xuất được video. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hiện có quản lý tư liệu, phân tích phong cách video mẫu, nhận diện lời dẫn, ghép cảnh theo lời nói, sửa trên timeline và xuất MP4. Chưa có chỉnh sửa bằng AI Chat. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Cài đặt
 
@@ -34,6 +34,12 @@ Tải video người dẫn (mục A) và các clip căn nhà (mục B), rồi m�
 Kiểm tra lại chữ nghe sai và loại cảnh có ghi "Chưa chắc": hình được chọn dựa trên hai thứ này.
 
 Mô hình: Whisper của OpenAI (bản CTranslate2) và CLIP ViT-B/32, đều giấy phép MIT.
+
+## Dựng và xuất video
+
+Mở "Dựng video" trong dự án rồi bấm "Dựng từ kịch bản". Lần đầu ứng dụng tải thêm khoảng 35 MB (mô hình tách người, tìm mặt và font). Chọn đoạn hình hoặc cụm chữ trên timeline để sửa; "Tạo bản xem nhanh" để phát thử; "Xuất MP4" để lấy bản Full HD.
+
+Mô hình: MODNet (Apache-2.0) và YuNet của OpenCV (MIT).
 
 ## Dữ liệu
 

@@ -234,3 +234,61 @@ export interface FontInfo {
   italic: boolean;
   weights: number[];
 }
+
+export type TransitionKind = "cut" | "blur" | "flash" | "fade_black";
+export interface Clip {
+  id: string;
+  source: string;
+  scene_id: string | null;
+  start: number;
+  end: number;
+  source_start: number;
+  transition: TransitionKind;
+  zoom: number;
+}
+export interface TextItem {
+  id: string;
+  start: number;
+  end: number;
+  words: { text: string; start: number; end: number; style: string | null }[];
+  style: string;
+  x: number;
+  y: number;
+  scale: number;
+  layer: "front" | "behind_person";
+}
+export interface Timeline {
+  width: number;
+  height: number;
+  duration: number;
+  presenter: string;
+  clips: Clip[];
+  texts: TextItem[];
+  styles: TextStyle[];
+}
+export interface Render {
+  id: string;
+  kind: "build" | "preview" | "export";
+  status: Asset["status"];
+  stage: string;
+  progress: number;
+  error: string | null;
+  version: number | null;
+  size_bytes: number | null;
+  created_at: string;
+}
+export interface TimelineState {
+  timeline: Timeline | null;
+  version: number | null;
+  undo: string | null;
+  redo: string | null;
+  renders: Render[];
+}
+export type EditOp =
+  | { op: "edit_text"; id: string; text?: string; start?: number; end?: number; style?: string; x?: number; y?: number; scale?: number; layer?: TextItem["layer"] }
+  | { op: "add_text"; text: string; start: number; end: number }
+  | { op: "delete_text"; id: string }
+  | { op: "set_clip"; id: string; choice: string }
+  | { op: "set_transition"; id: string; kind: TransitionKind }
+  | { op: "move_cut"; id: string; start: number }
+  | { op: "split_clip"; at: number };

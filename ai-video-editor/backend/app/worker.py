@@ -18,7 +18,7 @@ from .db import Database
 log = logging.getLogger("ave.worker")
 
 # Loại việc theo thứ tự ưu tiên: bảng và tiền tố của các cột trạng thái.
-JOBS = {"asset": ("assets", ""), "content": ("assets", "content_"), "style": ("styles", "")}
+JOBS = {"asset": ("assets", ""), "content": ("assets", "content_"), "render": ("renders", ""), "style": ("styles", "")}
 
 
 class Cancelled(Exception):
@@ -39,7 +39,7 @@ class Worker:
 
     def start(self) -> None:
         with self.db.connect() as c:
-            for table in ("assets", "styles"):
+            for table in ("assets", "styles", "renders"):
                 c.execute(f"UPDATE {table} SET status = 'queued', progress = 0 WHERE status = 'processing'")
             c.execute("UPDATE assets SET content_status = 'queued', content_progress = 0 WHERE content_status = 'processing'")
         self._thread.start()
@@ -76,7 +76,7 @@ class Worker:
                 continue
             job, row = claimed
             try:
-                {"asset": self._process_asset, "content": self._analyse_content, "style": self._analyse_style}[job](row)
+                {"asset": self._process_asset, "content": self._analyse_content, "render": self._render, "style": self._analyse_style}[job](row)
             except Cancelled:
                 log.info("Đã dừng xử lý %s", row["id"])
             except media.MediaError as e:
@@ -144,6 +144,78 @@ class Worker:
             c.execute("UPDATE assets SET content_status = 'ready', content_stage = '', content_progress = 1, content = ? WHERE id = ?",
                       (result.model_dump_json(), row["id"]))
 
+    def _render(self, row) -> None:
+        progress = self._reporter("render", row["id"])
+        resources.ensure(self.settings.resources_dir, resources.render_files(), "35 MB",
+                         lambda f: progress("Tải mô hình và font (chỉ lần đầu)", f))
+        if row["kind"] == "build":
+            self._build_timeline(row, progress)
+        else:
+            self._export(row, progress)
+
+    def _build_timeline(self, row, progress) -> None:
+        from . import compose, timeline
+        from .content import Transcript
+        from .project import footage, save_timeline
+        from .dna import StyleDNA
+        from .matching import make_plan
+
+        options = json.loads(row["payload"])
+        with self.db.connect() as c:
+            project = c.execute("SELECT * FROM projects WHERE id = ?", (row["project_id"],)).fetchone()
+            speaker, clips = footage(c, row["project_id"])
+            style = c.execute("SELECT dna FROM styles WHERE id = ?", (project["style_id"],)).fetchone()
+        if speaker is None:
+            raise media.MediaError("Chưa có lời dẫn. Hãy phân tích lời dẫn trước.")
+        transcript = Transcript.model_validate_json(speaker["content"])
+        plan = make_plan(transcript, clips, json.loads(project["scene_choices"]))
+        meta = json.loads(speaker["metadata"])
+        faces = compose.find_faces(
+            self.settings.project_dir(row["project_id"]) / "derived" / f"{speaker['id']}.mp4", meta | {"hdr": False},
+            timeline.SIZES[project["aspect_ratio"]], self.settings.resources_dir, meta["duration"], lambda f: progress("Tìm mặt người dẫn", f))
+        built = timeline.build(plan, transcript, speaker["id"], meta, project["aspect_ratio"],
+                               StyleDNA.model_validate_json(style["dna"]) if style else None, options["cut_silences"], options["big_titles"],
+                               compose.Layout(self.settings.resources_dir), faces)
+        with self.db.connect() as c:
+            # Dòng đã bị xóa nghĩa là người dùng vừa hủy: không ghi đè timeline.
+            if c.execute("DELETE FROM renders WHERE id = ?", (row["id"],)).rowcount:
+                save_timeline(c, row["project_id"], built, "Dựng từ kịch bản")
+
+    def _export(self, row, progress) -> None:
+        from . import compose
+        from .project import load_sources
+        from .timeline import Timeline
+
+        draft = row["kind"] == "preview"
+        built = Timeline.model_validate_json(row["payload"])
+        with self.db.connect() as c:
+            built, sources = load_sources(c, self.settings, row["project_id"], built, draft)
+        scale = 540 / min(built.width, built.height) if draft else 1
+        size = tuple(round(v * scale / 2) * 2 for v in (built.width, built.height))
+        folder = self.settings.project_dir(row["project_id"]) / "renders"
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = folder / f"{row['id']}.part"
+        try:
+            compose.encode(compose.Composer(built, sources, size, self.settings.resources_dir), partial, draft,
+                           lambda f: progress("Dựng bản xem nhanh" if draft else "Xuất video", f))
+            with self.db.connect() as c:
+                if not c.execute("UPDATE renders SET status = 'ready', stage = '', progress = 1, size_bytes = ? WHERE id = ?",
+                                 (partial.stat().st_size, row["id"])).rowcount:
+                    raise Cancelled
+                partial.replace(folder / f"{row['id']}.mp4")
+                old = []
+                if draft:  # chỉ giữ bản xem nhanh mới nhất
+                    where = "project_id = ? AND kind = 'preview' AND status = 'ready' AND id != ?"
+                    old = [r["id"] for r in c.execute(f"SELECT id FROM renders WHERE {where}", (row["project_id"], row["id"]))]
+                    c.execute(f"DELETE FROM renders WHERE {where}", (row["project_id"], row["id"]))
+            for name in old:
+                try:
+                    (folder / f"{name}.mp4").unlink(missing_ok=True)
+                except PermissionError:  # Windows: trình duyệt còn đang phát
+                    log.warning("Chưa xóa được bản xem nhanh cũ %s", name)
+        finally:
+            partial.unlink(missing_ok=True)
+
     def _analyse_style(self, row) -> None:
         from .analysis import analyse  # nạp OpenCV và ONNX chỉ khi cần
 
@@ -183,10 +255,10 @@ class Worker:
         def run(command: list[str]) -> None:
             self._run(command, row["id"], meta["duration"])
 
-        media.make_thumbnail(source, derived / f"{row['id']}.jpg", meta["duration"], run)
+        media.make_thumbnail(source, derived / f"{row['id']}.jpg", meta, run)
         partial = derived / f"{row['id']}.part.mp4"
         try:
-            media.make_proxy(source, partial, run)
+            media.make_proxy(source, partial, meta, run)
             partial.replace(derived / f"{row['id']}.mp4")
         finally:
             partial.unlink(missing_ok=True)

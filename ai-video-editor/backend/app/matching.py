@@ -72,6 +72,13 @@ def topic_of(text: str) -> str | None:
     return min(found, key=lambda f: f[1])[0] if found else None
 
 
+def topic_span(text: str, topic: str) -> tuple[int, int] | None:
+    """Vị trí cụm từ đã khiến câu mang chủ đề này."""
+    pattern = dict(_PATTERNS).get(topic)
+    match = pattern.search(text.lower()) if pattern else None
+    return match.span() if match else None
+
+
 def make_plan(transcript: Transcript, clips: dict[str, list[Scene]], choices: dict[str, str]) -> list[PlanItem]:
     """clips: id clip → các cảnh. choices: id câu → lựa chọn của người dùng."""
     phrases = transcript.phrases

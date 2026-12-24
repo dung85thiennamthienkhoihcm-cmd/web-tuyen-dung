@@ -17,7 +17,7 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 | 3. Phân tích video mẫu | Xong bản đầu, còn giới hạn bên dưới |
 | 4. Style DNA | Xong: lưu, xem, sửa, nhân bản, áp dụng cho dự án |
 | 5. Phân tích người dẫn và B-roll | Xong bản đầu, chưa thử với video thật của người dùng |
-| 6. Timeline và render | Chưa làm |
+| 6. Timeline và render | Xong bản đầu: xuất được MP4, còn giới hạn bên dưới |
 | 7. AI Chat | Chưa làm |
 | 8. PWA và triển khai | Chưa làm (giao diện đã vừa màn hình điện thoại, chưa cài được như ứng dụng) |
 | 9. Nghiệm thu với tư liệu thật | Chưa làm |
@@ -36,6 +36,11 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Chia clip căn nhà thành cảnh và đoán loại cảnh (11 loại), nhắc kiểm tra khi chưa chắc, sửa nhãn được.
 - Ghép cảnh theo lời nói: nhắc khu vực nào thì dùng cảnh khu vực đó, không lặp hình; giá, pháp lý, liên hệ, mở đầu và kết thúc giữ người dẫn; thiếu cảnh phù hợp thì giữ người dẫn. Mỗi câu ghi rõ lý do và đổi hình được.
 - Xem thử hình ghép với giọng gốc ngay trong trình duyệt.
+- Dựng timeline từ kịch bản theo Style DNA: kiểu chữ chính và kiểu nhấn cho giá, địa danh, tên phòng; tỷ lệ kiểu chuyển cảnh như video mẫu; phóng nhẹ người dẫn ở chỗ đổi ý; tùy chọn cắt khoảng lặng.
+- Chữ lớn sau lưng người dẫn (tách người bằng MODNet). Chữ trước tự tránh mặt và vùng nút của TikTok.
+- Sửa trên timeline: nội dung, thời điểm, vị trí, cỡ, kiểu, lớp chữ; đổi hình, dời điểm cắt, tách đoạn, đổi chuyển cảnh. Hoàn tác và làm lại tới 100 bước, còn nguyên khi mở lại ứng dụng.
+- Khung xem thử, bản xem nhanh 540p và bản xuất Full HD do cùng một bộ vẽ tạo ra. Xuất H.264/AAC 30 fps, giọng gốc không bị xử lý ngoài việc cắt khoảng lặng.
+- Video HDR được đưa về màu thường khi tạo bản xem thử và khi xuất (cần FFmpeg có `zscale`).
 
 ### Kiểm thử đã chạy
 
@@ -43,21 +48,26 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Ba video TikTok thật do người dùng gửi (37, 48 và 60 giây, chữ tiếng Anh): phân tích chạy hết, đã đối chiếu bằng mắt.
 - Lời dẫn: 6 câu đọc thật tiếng Việt (bộ FLEURS, 65 giây) sai khoảng 7% số từ với mô hình chính xác, 14% với mô hình nhẹ. Kịch bản nhà đất 27 giây đọc bằng giọng tổng hợp: nhận đúng chủ đề của mọi câu.
 - Loại cảnh: 38 khung hình nhà trong video mẫu, tự gán nhãn: đúng 31, tự nhận chưa chắc 5, đoán sai 2. Nhà kiểu Mỹ, chưa thử nhà phố Việt Nam.
-- 40 bài kiểm thử backend với FFmpeg và mô hình thật: đạt.
+- Xuất thật qua ứng dụng: đúng kích thước, thời lượng, màu nguồn; tiếng bíp mỗi giây không lệch quá 0,05 giây; bỏ khoảng lặng không mất từ nào; mọi chữ trước đều nằm ngoài khung mặt.
+- Video 27 giây với người dẫn thật (lấy từ video mẫu) và giọng tổng hợp: xuất Full HD mất khoảng 1 phút, bản xem nhanh khoảng 22 giây trên máy 4 nhân. Đã xem từng khung quanh điểm cắt và lúc chữ hiện.
+- 56 bài kiểm thử backend với FFmpeg và mô hình thật: đạt.
 - Đi hết luồng trên Chromium ở cỡ máy tính và điện thoại: tạo dự án, tải video HEVC và H.264, tệp hỏng, tệp sai loại, phát video, xóa.
 - Mới chạy trên Linux. Chưa thử trên Windows/macOS, với video quay thẳng từ điện thoại, với video mẫu tiếng Việt thật, hoặc với tệp nhiều GB.
 
 ### Giới hạn đã biết
 
 - Chữ nằm phối cảnh (như in trên mặt đường), bị người che, hoặc trên nền quá rối thì đọc được nhưng chưa đo được kiểu; ứng dụng liệt kê các dòng này.
-- Chưa tự nhận ra chữ nằm sau lưng người: phải chọn tay. Đây là nét chính của cả ba video mẫu nên cần làm ở giai đoạn 6 (tách người khỏi nền).
+- Chưa tự nhận ra trong video mẫu chữ nào nằm sau lưng người. Khi dựng, chữ lớn sau lưng người là tùy chọn bật sẵn.
 - Biển hiệu, logo trong cảnh có thể bị tính thành kiểu chữ: bấm "Bỏ kiểu chữ này".
 - Hiệu ứng vào/ra chỉ là ước lượng, dễ lẫn với chuyển động máy quay. Nhạc và hiệu ứng âm thanh chưa tách riêng.
 - Loại cảnh hay lẫn: phòng trống không đồ đạc, phòng tắm và bếp màu trắng, mặt tiền và đường.
 - Chủ đề câu nói nhận theo danh sách từ khóa; cách nói lạ có thể bị bỏ sót, khi đó câu giữ người dẫn.
 - Lời dẫn mới thử với giọng đọc thu sạch; chưa thử giọng nói tự nhiên theo vùng miền, tiếng ồn ngoài đường, nhạc nền.
 - Hàng đợi làm từng việc một: video tải lên trong lúc đang phân tích phải chờ.
-- Video HDR của iPhone có thể nhạt màu ở bản xem thử (chưa chuyển HDR sang SDR). File gốc không bị ảnh hưởng. Phải xử lý trước khi render ở giai đoạn 6.
+- Video HDR mới thử với hình tạo sẵn, chưa thử với file iPhone thật. Bản xem thử tạo trước bản cập nhật này vẫn nhạt màu.
+- Chưa có nhạc nền và hiệu ứng âm thanh. Chưa làm chữ nằm trên mặt đường, nét vẽ phát sáng hay đồ họa bản đồ như trong video mẫu.
+- Chữ sáng được thêm bóng nhẹ để đọc được trên nền sáng, kể cả khi video mẫu đo không thấy bóng. Sửa mục Bóng đổ của phong cách thì theo số bạn đặt.
+- Timeline chưa kéo thả được bằng chuột: sửa bằng ô nhập.
 - Chưa có đăng nhập, chỉ hợp để chạy trên một máy.
 - Muốn dùng khi máy tính tắt thì cần máy chủ. Gói cloud miễn phí thường quá nhỏ cho xử lý video và có thể phát sinh phí; chưa bật dịch vụ nào.
 
@@ -67,14 +77,16 @@ Cập nhật: 24/12/2026. Nguồn yêu cầu: tài liệu "Quy trình AI Video E
 - Lời dẫn: faster-whisper, âm thanh do FFmpeg giải mã (bản PyAV mới không tương thích với hàm đọc tệp của thư viện). Mặc định large-v3-turbo (1,6 GB), có bản small (0,5 GB) cho máy yếu.
 - Loại cảnh: CLIP ViT-B/32 bản nén 89 MB. Bản đầy đủ nặng gấp 4 chỉ hơn 2 khung trên 38 nên không dùng.
 - Kế hoạch ghép cảnh được tính lại mỗi lần đọc từ lời dẫn, nhãn cảnh và lựa chọn của người dùng, nên không bao giờ lệch với chúng.
+- Hình được ghép từng khung bằng OpenCV/Pillow rồi đưa vào FFmpeg, thay vì chuỗi filter của FFmpeg: cần để giãn chữ, chuyển màu, đặt chữ sau người và để xem thử giống hệt bản xuất.
+- Tách người: MODNet (Apache-2.0, 26 MB) giữ được người đứng xa, 64 ms mỗi khung. Bản nhẹ của MediaPipe nhanh hơn nhưng viền bẩn; Robust Video Matting có giấy phép GPL nên không dùng.
 - Giữ React, TypeScript, Vite, Tailwind, FastAPI, SQLite, FFmpeg như tài liệu đề xuất.
 - Hàng đợi là một luồng trong ứng dụng, trạng thái lưu ở SQLite: không cần cài thêm Redis/Celery, và xử lý từng tệp một để hợp máy yếu.
 - Upload gửi thẳng nội dung tệp thay vì multipart, tránh ghi video lớn hai lần ra đĩa.
 
 ## Kế hoạch tiếp theo
 
-1. **Giai đoạn 6:** timeline JSON là nguồn duy nhất cho cả preview và bản xuất; dựng bằng FFmpeg; tách người khỏi nền để đặt chữ phía sau.
-2. **Giai đoạn 7:** đổi câu lệnh tiếng Việt thành thao tác timeline có kiểm tra, lưu lịch sử để hoàn tác.
+1. **Giai đoạn 7:** đổi câu lệnh tiếng Việt thành các thao tác có sẵn trong `backend/app/edits.py`, dùng chung lịch sử hoàn tác.
+2. **Giai đoạn 8:** cài được như ứng dụng (PWA).
 
 Cần từ người dùng: một video người dẫn và 3–5 clip căn nhà, cùng cấu hình máy tính (hệ điều hành, RAM, card đồ họa) để kiểm tra với tư liệu thật và chọn cỡ mô hình.
 

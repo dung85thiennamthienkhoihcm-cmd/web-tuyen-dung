@@ -1,5 +1,6 @@
 """Nhận diện lời dẫn tiếng Việt bằng Whisper chạy trên máy, có mốc thời gian từng từ."""
 import subprocess
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -40,7 +41,7 @@ def transcribe(path: Path, meta: dict, model_folder: Path, progress: Callable[[s
         # Whisper có lúc bịa câu ở đoạn chỉ có nhạc hay tiếng ồn.
         if segment.no_speech_prob > 0.6 and segment.avg_logprob < -1:
             continue
-        words += [Word(text=w.word.strip(), start=round(float(w.start), 3), end=round(float(w.end), 3),
+        words += [Word(text=unicodedata.normalize("NFC", w.word.strip()), start=round(float(w.start), 3), end=round(float(w.end), 3),
                        probability=round(float(w.probability), 3)) for w in segment.words if w.word.strip()]
     if not words:
         raise MediaError("Không nghe thấy lời nói nào trong video người dẫn.")
@@ -69,7 +70,7 @@ def find_silences(words: list[Word], duration: float) -> list[Silence]:
 
 def rewrite(phrase: Phrase, text: str) -> Phrase:
     """Người dùng sửa chữ: giữ mốc thời gian nếu số từ không đổi, nếu đổi thì chia lại theo độ dài từ."""
-    tokens = text.split()
+    tokens = unicodedata.normalize("NFC", text).split()
     if len(tokens) == len(phrase.words):
         words = [w.model_copy(update={"text": t, "probability": 1.0}) for w, t in zip(phrase.words, tokens)]
     else:

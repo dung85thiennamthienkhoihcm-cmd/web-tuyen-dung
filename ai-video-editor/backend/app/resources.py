@@ -84,10 +84,27 @@ SCENE_FILES = {
         f"{_HF}/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
         "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299"),
 }
+# MODNet (Apache-2.0) tách người khỏi nền; YuNet của OpenCV (MIT) tìm mặt.
+RENDER_FILES = {
+    "person_matting.onnx": (
+        f"{_HF}/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx",
+        "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9"),
+    "face_detection.onnx": (
+        f"{_HF}/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+        "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
+}
+
+
+def render_files() -> dict[str, tuple[str, str]]:
+    return RENDER_FILES | _font_files()
+
+
+def _font_files() -> dict[str, tuple[str, str]]:
+    return {local_font_name(s): (f"{_GF}/{quote(s)}", digest) for s, digest in FONT_FILES.items()}
 
 
 def style_files() -> dict[str, tuple[str, str]]:
-    return OCR_FILES | {local_font_name(s): (f"{_GF}/{quote(s)}", digest) for s, digest in FONT_FILES.items()}
+    return OCR_FILES | _font_files()
 
 
 def speech_files(size: str) -> dict[str, tuple[str, str]]:

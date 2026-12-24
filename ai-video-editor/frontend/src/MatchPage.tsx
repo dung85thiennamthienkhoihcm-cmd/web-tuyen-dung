@@ -41,7 +41,10 @@ export function MatchPage({ id }: { id: string }) {
     <>
       {back}
       <h1 className="mt-2 text-2xl font-bold break-words">Lời dẫn và ghép cảnh</h1>
-      <p className="mb-6 text-stone-700">{project.name}</p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-stone-700">{project.name}</p>
+        {plan.items.length > 0 && <a href={`#/du-an/${id}/dung`} className="btn">Dựng video</a>}
+      </div>
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       {!presenter && <p>Dự án chưa có video người dẫn. Hãy thêm ở mục A của dự án.</p>}
 
@@ -258,7 +261,7 @@ function Preview({ plan, presenter, ratio }: { plan: Plan; presenter: Asset; rat
           onChange={(e) => { main.current!.currentTime = Number(e.target.value); setNow(Number(e.target.value)); }} />
         <span className="shrink-0 text-sm tabular-nums">{formatDuration(now)}/{formatDuration(total)}</span>
       </div>
-      <p className="mt-2 text-sm text-stone-600">Xem thử hình ghép với giọng gốc. Chưa có chữ, hiệu ứng và chưa xuất được video.</p>
+      <p className="mt-2 text-sm text-stone-600">Xem thử hình ghép với giọng gốc. Chữ và hiệu ứng có ở trang Dựng video.</p>
     </section>
   );
 }

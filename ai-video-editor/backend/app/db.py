@@ -59,6 +59,33 @@ MIGRATIONS = [
     -- Lựa chọn cảnh của người dùng cho từng câu; phần còn lại luôn được tính lại từ lời dẫn và nhãn cảnh.
     ALTER TABLE projects ADD COLUMN scene_choices TEXT NOT NULL DEFAULT '{}';
     """,
+    """
+    -- Mỗi lần sửa timeline là một phiên bản mới; hoàn tác chỉ dời con trỏ projects.timeline_version.
+    CREATE TABLE timelines (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, version)
+    );
+    ALTER TABLE projects ADD COLUMN timeline_version INTEGER;
+    -- Việc nặng của timeline: dựng từ kịch bản, bản xem nhanh, bản xuất. payload là đầu vào tại lúc bấm.
+    CREATE TABLE renders (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('build', 'preview', 'export')),
+        status TEXT NOT NULL CHECK (status IN ('queued', 'processing', 'ready', 'failed')),
+        stage TEXT NOT NULL DEFAULT '',
+        progress REAL NOT NULL DEFAULT 0,
+        error TEXT,
+        payload TEXT NOT NULL,
+        version INTEGER,
+        size_bytes INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX renders_by_project ON renders(project_id, created_at);
+    """,
 ]
 
 

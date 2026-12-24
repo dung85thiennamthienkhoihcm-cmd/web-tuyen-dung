@@ -55,27 +55,27 @@ class Match:
     tracking: float  # giãn chữ, theo em
 
 
+@lru_cache(maxsize=512)
+def load_font(folder: Path, font_id: str, weight: int, size: int):
+    font = FONTS[font_id]
+    loaded = ImageFont.truetype(str(folder / font.file), size)
+    if font.variable:
+        values = []
+        for axis in loaded.get_variation_axes():
+            name = axis["name"].decode() if isinstance(axis["name"], bytes) else axis["name"]
+            if name.lower().startswith("weight"):
+                values.append(min(axis["maximum"], max(axis["minimum"], weight)))
+            elif name.lower().startswith("optical"):
+                values.append(axis["maximum"])
+            else:
+                values.append(axis["default"])
+        loaded.set_variation_by_axes(values)
+    return loaded
+
+
 class Matcher:
     def __init__(self, folder: Path):
         self.folder = folder
-        self._load = lru_cache(maxsize=None)(self._load_font)
-
-    def _load_font(self, font_id: str, weight: int):
-        font = FONTS[font_id]
-        loaded = ImageFont.truetype(str(self.folder / font.file), EM)
-        if font.variable:
-            axes = loaded.get_variation_axes()
-            values = []
-            for axis in axes:
-                name = axis["name"].decode() if isinstance(axis["name"], bytes) else axis["name"]
-                if name.lower().startswith("weight"):
-                    values.append(weight)
-                elif name.lower().startswith("optical"):
-                    values.append(axis["maximum"])
-                else:
-                    values.append(axis["default"])
-            loaded.set_variation_by_axes(values)
-        return loaded
 
     def _render(self, text: str, font, tracking: float) -> np.ndarray | None:
         width = int(font.getlength(text) + max(0, tracking) * len(text)) + 4 * EM
@@ -98,7 +98,7 @@ class Matcher:
         results = []
         for font in FONTS.values():
             for weight in font.weights:
-                loaded = self._load(font.id, weight)
+                loaded = load_font(self.folder, font.id, weight, EM)
                 plain = self._render(text, loaded, 0)
                 if plain is None:
                     continue
