@@ -2,13 +2,14 @@
 import { fold, NotUnderstood, type Color, type Command } from "./chat.ts";
 import { LABELS, plan, rewrite, topics, type Phrase, type Row, type Scene } from "./plan.ts";
 import type { WordLook, Word } from "./speech.ts";
-import { arrange, STYLES, type Face, type Line, type Style, type StyleName } from "./style.ts";
+import { arrange, placeTitles, STYLES, TITLE_Y, type Face, type Line, type Style, type StyleName, type Title } from "./style.ts";
 
 export interface Look { style: StyleName; color: string; move: number; main?: string; size?: number; upper?: boolean; whip?: number } // color: màu từ khóa, rỗng là theo kiểu
 export type Range = [number, number];
-export interface Project { phrases: Phrase[]; choices: Record<string, string>; look: Look; cuts: Range[] } // mốc thời gian đều theo clip người dẫn gốc
+export interface Project { phrases: Phrase[]; choices: Record<string, string>; look: Look; cuts: Range[]; titles: Title[] } // mốc thời gian đều theo clip người dẫn gốc
 export interface Span { start: number; end: number; from: number } // khúc được giữ: từ start tới end trên video thành phẩm, lấy từ giây from của clip gốc
-export const EMPTY: Project = { phrases: [], choices: {}, look: { style: "m1", color: "", move: 0 }, cuts: [] };
+export const EMPTY: Project = { phrases: [], choices: {}, look: { style: "m1", color: "", move: 0 }, cuts: [], titles: [] };
+export const LONGEST_TITLE = 80;
 
 // ---------- Cắt thời gian ----------
 
@@ -31,7 +32,7 @@ export function toSource(list: Span[], t: number): number {
 }
 const moved = (phrase: Phrase, to: (t: number) => number): Phrase => ({ ...phrase, words: phrase.words.map((w) => ({ ...w, start: to(w.start), end: to(w.end) })) });
 
-export interface Built { spans: Span[]; duration: number; phrases: Phrase[]; rows: Row[]; shots: Row["shots"]; style: Style; lines: Line[] }
+export interface Built { spans: Span[]; duration: number; phrases: Phrase[]; titles: Title[]; rows: Row[]; shots: Row["shots"]; style: Style; lines: Line[] }
 export function build(p: Project, scenes: Scene[], faces: Face[], length: number): Built {
   const kept = spans(p.cuts, length), duration = kept.at(-1)?.end ?? 0, out = p.phrases.map((x) => moved(x, (t) => toOutput(kept, t)));
   // Người dẫn phải lấy đúng khúc gốc để khớp khẩu hình; cảnh nhà thì chạy liền qua chỗ cắt.
@@ -45,13 +46,21 @@ export function build(p: Project, scenes: Scene[], faces: Face[], length: number
     main: { ...base.main, size: base.main.size * size, upper: upper ?? base.main.upper, color: p.look.main ?? base.main.color },
     accent: { ...base.accent, size: base.accent.size * size, upper: upper ?? base.accent.upper, color: p.look.color || base.accent.color } };
   const shots = rows.flatMap((r) => r.shots);
-  return { spans: kept, duration, phrases: out, rows, shots, style, lines: arrange(out.map((x) => x.words), shots, faces, style, p.look.move) };
+  const titles = p.titles.map((t) => { const at = Math.min(toOutput(kept, t.start), Math.max(0, duration - 0.5)); return { ...t, start: at, length: Math.min(t.length, duration - at) }; });
+  const lines = arrange(out.map((x) => x.words), shots, faces, style, p.look.move);
+  return { spans: kept, duration, phrases: out, titles, rows, shots, style, lines: [...lines, ...placeTitles(titles.filter((t) => t.text.trim()), lines, shots, faces, style)] };
 }
 
 /** Sửa chữ của một câu; từ mới chia đều trên phần thời gian còn giữ. */
 export function retype(p: Project, id: string, text: string, length: number): Project {
   const kept = spans(p.cuts, length);
   return { ...p, phrases: p.phrases.map((x) => (x.id === id ? moved(rewrite(moved(x, (t) => toOutput(kept, t)), text), (t) => toSource(kept, t)) : x)) };
+}
+
+/** Thêm chữ riêng; at và length tính trên video thành phẩm. */
+export function addTitle(p: Project, text: string, at: number, length: number, total: number): Project {
+  const id = `t${1 + Math.max(0, ...p.titles.map((t) => +t.id.slice(1)))}`;
+  return { ...p, titles: [...p.titles, { id, text, start: toSource(spans(p.cuts, total), at), length }] };
 }
 
 // ---------- Lệnh nhắn ----------
@@ -90,7 +99,7 @@ export function apply(p: Project, c: Command, x: Context): Result {
     return all;
   }
   function find(where: string): Place[] {
-    if (where === "title") throw new NotUnderstood("Bản điện thoại chưa có chữ lớn hay chữ sau lưng người, chỉ có chữ theo lời nói.");
+    if (where === "title") throw new NotUnderstood("Video chưa có chữ thêm nào. Hãy nhắn: thêm chữ \"...\" ở giây 3.");
     let found: Place[] = [];
     if (where === "keyword") found = p.phrases.flatMap((f, row) => f.words.flatMap((w, i) => (w.hot ? [{ row, from: i, to: i + 1 }] : [])));
     else if (where.startsWith("text:")) {
@@ -108,11 +117,23 @@ export function apply(p: Project, c: Command, x: Context): Result {
     (places.some((q) => q.row === row && i >= q.from && i < q.to) ? { ...w, look: change(w.look ?? {}) } : w)) }));
   const shown = (places: Place[]) => places.length > 1 ? `${places.length} chỗ` : quote(p.phrases[places[0].row].words.slice(places[0].from, places[0].to));
   const everything = c.where === "all" || c.where === "caption";
+  // Chữ thêm được ưu tiên khi bạn nhắc đúng nội dung, đúng loại hoặc đúng lúc nó hiện.
+  const plain = (t: string) => ` ${(fold(t).match(/[\p{L}\p{N}.,]+/gu) ?? []).join(" ")} `;
+  const mine = now.titles.filter((t) => c.where === "title" || (c.where.startsWith("text:") && plain(t.text).includes(plain(c.where.slice(5))))
+    || (["price", "legal", "contact"].includes(c.where) && topics(t.text.split(/\s+/).map((text) => ({ text, start: 0, end: 0 }))).includes(c.where))
+    || (c.where.startsWith("time:") && (([a, b = a + 0.01]) => t.start < b && t.start + t.length > a)(c.where.slice(5).split("-").map(Number)))).map((t) => t.id);
+  const names = mine.length > 1 ? `${mine.length} chữ thêm` : `chữ thêm "${p.titles.find((t) => t.id === mine[0])?.text}"`;
 
   switch (c.do) {
     case "set_text": {
-      const places = find(c.where), text = c.text!.trim();
+      const text = c.text!.trim();
       if (!text) throw new NotUnderstood("Chữ mới đang trống.");
+      if (mine.length) {
+        if (mine.length > 1) throw new NotUnderstood(`Có ${mine.length} chữ thêm khớp. Hãy nhắc đúng nội dung chữ cần đổi.`);
+        if (text.length > LONGEST_TITLE) throw new NotUnderstood(`Chữ thêm dài tối đa ${LONGEST_TITLE} ký tự.`);
+        return { project: { ...p, titles: p.titles.map((t) => (t.id === mine[0] ? { ...t, text } : t)) }, reply: `Đã đổi ${names} thành "${text}".` };
+      }
+      const places = find(c.where);
       if (!c.where.startsWith("text:")) {
         if (places.length > 1) throw new NotUnderstood(`Có ${places.length} câu khớp. Hãy bấm vào hình của đúng câu đó rồi nhắn "đổi chữ này thành ...".`);
         return { project: retype(p, p.phrases[places[0].row].id, text, x.length), reply: `Đã đổi chữ ${shown(places)} thành "${text}".` };
@@ -135,6 +156,10 @@ export function apply(p: Project, c: Command, x: Context): Result {
       if (!done.length) throw new NotUnderstood("Chữ trên bản điện thoại luôn nằm trước người.");
       const scale = (old: number) => limit(size === "bigger" ? old * 1.2 : size === "smaller" ? old / 1.2 : (size as number) / 100, 0.5, 2);
       const height = (old: number) => limit(position === "top" ? 0.15 : position === "middle" ? 0.5 : position === "bottom" ? 0.76 : old + (position === "up" ? -0.08 : 0.08), 0.12, 0.78);
+      if (mine.length) {
+        const titles = p.titles.map((t) => { const old = t.look ?? {}; return mine.includes(t.id) ? { ...t, look: { ...old, ...(color && { color: HEX[color] }), ...(size && { size: scale(old.size ?? 1) }), ...(letters && { upper: letters === "upper" }), ...(position && { y: height(old.y ?? TITLE_Y) }) } } : t; });
+        return { project: { ...p, titles }, reply: `Đã chỉnh ${names}: ${done.join(", ")}.` };
+      }
       const base = STYLES[p.look.style], y = base.y + p.look.move;
       if (everything) {
         const look = { ...p.look, ...(color && { main: HEX[color] }), ...(size && { size: scale(p.look.size ?? 1) }), ...(letters && { upper: letters === "upper" }), ...(position && { move: height(y) - base.y }) };
@@ -148,8 +173,9 @@ export function apply(p: Project, c: Command, x: Context): Result {
       return { project: { ...p, phrases }, reply: `Đã chỉnh ${shown(places)}: ${done.join(", ")}.` };
     }
     case "delete_text": {
+      if (mine.length) return { project: { ...p, titles: p.titles.filter((t) => !mine.includes(t.id)) }, reply: `Đã xóa ${names}.` };
       const places = find(c.where);
-      return { project: { ...p, phrases: restyle(places, (old) => ({ ...old, hidden: true })) }, reply: `Đã bỏ chữ ${everything ? "của cả video" : shown(places)}. Lời nói vẫn giữ.` };
+      return { project: { ...p, ...(c.where === "all" && { titles: [] }), phrases: restyle(places, (old) => ({ ...old, hidden: true })) }, reply: `Đã bỏ chữ ${everything ? "của cả video" : shown(places)}. Lời nói vẫn giữ.` };
     }
     case "show_scene": case "show_presenter": {
       if (everything && c.do === "show_scene") throw new NotUnderstood("Bạn muốn chèn cảnh ở đoạn nào? Hãy nói theo giây hoặc theo lời.");
@@ -189,19 +215,28 @@ export function apply(p: Project, c: Command, x: Context): Result {
         cuts = x.gaps.filter(([a, b]) => { const t = toOutput(now.spans, (a + b) / 2); return !rows || rows.some((r) => t >= r.start && t <= r.end); });
       }
       const lost = c.do === "cut_range" ? (w: Word) => cuts.some(([a, b]) => (w.start + w.end) / 2 > a && (w.start + w.end) / 2 < b) : () => false;
-      const project = { ...p, cuts: [...p.cuts, ...cuts], phrases: p.phrases.map((f) => ({ ...f, words: f.words.filter((w) => !lost(w)) })).filter((f) => f.words.length) };
+      const gone = c.do === "cut_range" ? now.titles.filter((t) => cuts.length && cuts.some(([a, b]) => { const s = toSource(now.spans, t.start); return s >= a && s + t.length <= b + 0.01; })) : [];
+      const project = { ...p, cuts: [...p.cuts, ...cuts], titles: p.titles.filter((t) => !gone.some((k) => k.id === t.id)), phrases: p.phrases.map((f) => ({ ...f, words: f.words.filter((w) => !lost(w)) })).filter((f) => f.words.length) };
       const after = spans(project.cuts, x.length).at(-1)?.end ?? 0, saved = now.duration - after;
       if (saved < 0.05) throw new NotUnderstood(c.do === "cut_silence" ? "Không còn khoảng lặng nào đủ dài để cắt." : "Đoạn đó quá ngắn để cắt.");
       if (after < 1 || !project.phrases.length) throw new NotUnderstood("Cắt như vậy thì không còn gì. Tôi chưa cắt.");
       const words = p.phrases.flatMap((f) => f.words.filter(lost));
-      return { project, reply: `Đã cắt ${seconds(saved)}${c.do === "cut_silence" ? " im lặng" : ""}, video còn ${seconds(after)}.${words.length ? ` Mất lời: ${quote(words)}.` : ""}` };
+      return { project, reply: `Đã cắt ${seconds(saved)}${c.do === "cut_silence" ? " im lặng" : ""}, video còn ${seconds(after)}.${words.length ? ` Mất lời: ${quote(words)}.` : ""}${gone.length ? ` Bỏ luôn ${gone.length} chữ thêm nằm trong đoạn đó.` : ""}` };
     }
     case "like_sample": {
       const phrases = p.phrases.map((f) => ({ ...f, words: f.words.map(({ look, ...w }) => (look?.hidden ? { ...w, look: { hidden: true } } : w)) }));
       return { project: { ...p, phrases, look: { style: p.look.style, color: "", move: 0 } }, reply: "Đã đưa chữ và chuyển cảnh về đúng kiểu đang chọn. Chữ vẫn tự né mặt." };
     }
-    case "add_text": throw new NotUnderstood("Bản điện thoại chưa thêm được chữ riêng, chỉ có chữ theo lời nói. Bạn có thể đổi chữ của một câu.");
-    case "preview": throw new NotUnderstood("Bản điện thoại chưa phát thử liền mạch. Bấm vào hình từng câu để xem khung, hoặc nhắn \"xuất video\" để xem cả video.");
+    case "add_text": {
+      const text = c.text!.trim();
+      if (!text) throw new NotUnderstood("Chữ mới đang trống.");
+      if (text.length > LONGEST_TITLE) throw new NotUnderstood(`Chữ thêm dài tối đa ${LONGEST_TITLE} ký tự.`);
+      const [a, b] = c.where.startsWith("time:") ? c.where.slice(5).split("-").map(Number) : [];
+      const at = a ?? (c.where === "first" ? 0 : c.where === "middle" ? now.duration / 2 : c.where === "last" ? now.rows.at(-1)!.start : c.where === "selected" ? x.at : now.rows[rowsAt(c.where)[0]]?.start ?? x.at);
+      if (at >= now.duration) throw new NotUnderstood(`Video chỉ dài ${seconds(now.duration)}, không có giây ${at}.`);
+      const length = Math.min(b === undefined ? 3 : b - at, now.duration - at);
+      return { project: addTitle(p, text, at, length, x.length), reply: `Đã thêm chữ "${text}" từ giây ${at.toFixed(1).replace(".", ",")}, hiện ${seconds(length)}.` };
+    }
     default: throw new NotUnderstood("Tôi chưa làm được việc này.");
   }
 }

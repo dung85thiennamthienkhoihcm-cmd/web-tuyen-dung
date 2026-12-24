@@ -23,6 +23,11 @@ canvas { display: block; width: min(100%, 15rem); margin: .75rem auto; backgroun
 .pick select { font-weight: 400; }
 input[type=range] { width: 100%; min-height: 2.75rem; accent-color: #115e59; display: block; }
 .length { text-align: center; margin-top: 0; font-size: .9rem; color: #57534e; }
+.player { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.title { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid #e7e5e4; }
+.title textarea, .title .link { grid-column: 1 / -1; min-height: 2.75rem; }
+.title label { font-size: .85rem; }
+.title input { width: 100%; min-height: 2.75rem; font: inherit; font-size: 1rem; border: 1px solid #a8a29e; border-radius: 6px; padding: .5rem; background: #fff; color: inherit; }
 .chat label { font-weight: 600; }
 .chat div { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin-top: .4rem; }
 .chat .button { margin: 0; padding: 0 1.25rem; }

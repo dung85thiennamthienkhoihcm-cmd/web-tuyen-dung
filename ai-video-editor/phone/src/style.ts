@@ -1,6 +1,6 @@
 /** Kiểu chữ và cách đặt chữ. Ba kiểu mẫu là số đo từ ba video TikTok người dùng gửi (xem PROJECT_STATUS.md). */
 import type { Shot } from "./plan.ts";
-import { captions, type Word } from "./speech.ts";
+import { captions, type Word, type WordLook } from "./speech.ts";
 
 export const WIDTH = 1080, HEIGHT = 1920;
 const SAFE = { top: 0.09, bottom: 0.8 }; // phía dưới là nút và mô tả của TikTok
@@ -23,6 +23,43 @@ export type StyleName = keyof typeof STYLES;
 export interface Face { time: number; box: [number, number, number, number] } // trái, trên, phải, dưới; 0..1 trên khung thành phẩm
 export interface Line { words: Word[]; end: number; y: number }
 
+/** Mặt người dẫn đang hiện trong khoảng này của video thành phẩm. */
+function seenIn(shots: Shot[], faces: Face[], start: number, end: number): Face[] {
+  return shots.filter((s) => s.source === "presenter" && s.start < end && s.end > start).flatMap((s) => {
+    const a = s.from + Math.max(start, s.start) - s.start, b = s.from + Math.min(end, s.end) - s.start;
+    return faces.filter((f) => f.time >= a - 0.8 && f.time <= b + 0.8);
+  });
+}
+
+/** Chữ thêm: hiện cả dòng cùng lúc bằng kiểu từ khóa, tự xuống dòng, tìm chỗ gần nơi mong muốn nhất mà không đè mặt và chữ khác. */
+export interface Title { id: string; text: string; start: number; length: number; look?: WordLook }
+export const TITLE_Y = 0.2;
+export function placeTitles(titles: Title[], captions: Line[], shots: Shot[], faces: Face[], style: Style): Line[] {
+  const out: Line[] = [], tall = (l: Line) => Math.max(...l.words.map((w) => (w.hot ? style.accent : style.main).size * (w.look?.size ?? 1))) * 0.6;
+  for (const t of titles) {
+    const words = t.text.trim().replace(/\s+/g, " ").replace(/(\d) (?=(?:tỷ|tỉ|triệu|tr|m2|m²|mét|phòng|pn|tầng|lầu|căn)(?!\p{L}))/giu, "$1\u00a0").split(" "), end = t.start + t.length;
+    const others = [...captions, ...out].filter((l) => l.words[0].start < end && l.end > t.start), seen = seenIn(shots, faces, t.start, end);
+    let best = { cost: Infinity, lines: [] as Line[] };
+    for (const shrink of [1, 0.85, 0.72, 0.6]) { // không đủ chỗ trống thì thu nhỏ dần
+      const scale = (t.look?.size ?? 1) * shrink, size = style.accent.size * scale, step = size * 1.2;
+      const fit = Math.max(6, Math.floor((WIDTH * 0.88) / (size * HEIGHT * 0.52))), count = Math.ceil(t.text.length / fit), rows: string[][] = [[]];
+      for (const w of words) { // chia các dòng dài gần bằng nhau
+        const now = rows.at(-1)!;
+        if (now.length && rows.length < count && [...now, w].join(" ").length > (t.text.length / count) * 1.15) rows.push([w]); else now.push(w);
+      }
+      const half = (rows.length * step) / 2;
+      for (let y = SAFE.top + half; y <= SAFE.bottom - half + 1e-9; y += 0.01) {
+        const cost = Math.abs(y - (t.look?.y ?? TITLE_Y)) + (seen.some((f) => y - half < f.box[3] + 0.02 && y + half > f.box[1] - 0.02) ? 100 : 0)
+          + (others.some((l) => y - half < l.y + tall(l) && y + half > l.y - tall(l)) ? 10 : 0);
+        if (cost < best.cost - 1e-9) best = { cost, lines: rows.map((row, i) => ({ words: row.map((text) => ({ text, start: t.start, end, hot: true, look: { ...t.look, size: scale } })), end, y: y - half + step * (i + 0.5) })) };
+      }
+      if (best.cost < 10) break;
+    }
+    out.push(...best.lines);
+  }
+  return out;
+}
+
 /** Chia cụm và chọn độ cao: trong vùng an toàn, và không che mặt khi hình là người dẫn. */
 export function arrange(phrases: Word[][], shots: Shot[], faces: Face[], style: Style, move: number): Line[] {
   const rows = captions(phrases, style.words);
@@ -30,10 +67,7 @@ export function arrange(phrases: Word[][], shots: Shot[], faces: Face[], style: 
     const start = words[0].start, end = Math.min(words.at(-1)!.end + 0.3, rows[i + 1]?.[0].start ?? Infinity);
     const half = Math.max(...words.map((w) => (w.hot ? style.accent : style.main).size * (w.look?.size ?? 1)), style.main.size) * 0.6;
     let y = Math.min(SAFE.bottom - half, Math.max(SAFE.top + half, words.find((w) => w.look?.y !== undefined)?.look?.y ?? style.y + move));
-    const seen = shots.filter((s) => s.source === "presenter" && s.start < end && s.end > start).flatMap((s) => {
-      const a = s.from + Math.max(start, s.start) - s.start, b = s.from + Math.min(end, s.end) - s.start;
-      return faces.filter((f) => f.time >= a - 0.8 && f.time <= b + 0.8);
-    });
+    const seen = seenIn(shots, faces, start, end);
     if (seen.length) {
       const top = Math.min(...seen.map((f) => f.box[1])) - 0.02, bottom = Math.max(...seen.map((f) => f.box[3])) + 0.02;
       if (y - half < bottom && y + half > top) {
@@ -54,9 +88,10 @@ export function whips(shots: Shot[], share: number): number[] {
 export type Pen = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 export const fonts = (style: Style) => Promise.all([style.main, style.accent].map((ink) => document.fonts.load(`80px "${ink.font}"`, "ệ")));
 
-export function drawLine(g: Pen, lines: Line[], t: number, style: Style) {
-  const line = lines.find((l) => t >= l.words[0].start && t < l.end);
-  if (!line) return;
+export function drawLines(g: Pen, lines: Line[], t: number, style: Style) {
+  for (const line of lines) if (t >= line.words[0].start && t < line.end) drawLine(g, line, t, style);
+}
+function drawLine(g: Pen, line: Line, t: number, style: Style) {
   // Đo và vẽ từng chữ cái, vì Safari cũ không có letterSpacing.
   const word = (w: Word, shrink: number) => {
     const base: Ink = w.hot ? style.accent : style.main, ink: Ink = { ...base, color: w.look?.color ?? base.color, upper: w.look?.upper ?? base.upper };

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Box, ModelName } from "./ai.ts";
 import { NotUnderstood, understand } from "./chat.ts";
 import { device, interrupted, lines, note, recall, remember, step } from "./log.ts";
 import { FACE_H, FACE_W, LIMIT, looks, make, open, portraits, sound, still, toScenes, type Clip } from "./movie.ts";
-import { apply, build, EMPTY, retype, type Built, type Project, type Range } from "./edit.ts";
-import { LABELS, phrases, type Label, type Phrase, type Scene } from "./plan.ts";
+import { addTitle, apply, build, EMPTY, LONGEST_TITLE, retype, spans, toSource, type Built, type Project, type Range } from "./edit.ts";
+import { LABELS, phrases, type Label, type Scene } from "./plan.ts";
+import { play, unlock } from "./play.ts";
 import { run } from "./run.ts";
 import { silences, type Word } from "./speech.ts";
 import { HEIGHT, STYLES, WIDTH, type Face, type StyleName } from "./style.ts";
@@ -54,11 +55,34 @@ export function App() {
   const [slide, setSlide] = useState<number | null>(null);
   const dropSlide = () => { if (slide !== null) setLook({ ...look, move: -slide - STYLES[look.style].y }); setSlide(null); };
 
+  const canvas = useRef<HTMLCanvasElement>(null), playing = useRef<AbortController | null>(null);
+  const [live, setLive] = useState(false);
+  useEffect(() => () => playing.current?.abort(), [built]); // sửa gì cũng dừng phát
+  useEffect(() => {
+    const hide = () => { if (document.hidden) playing.current?.abort(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, []);
+  function watchFrom(from: number, b: Built = built) {
+    unlock();
+    const control = new AbortController();
+    setLive(true);
+    setError("");
+    // Chờ một nhịp để lần sửa vừa rồi (nếu có) dừng xong lượt phát cũ.
+    setTimeout(() => {
+      playing.current?.abort();
+      playing.current = control;
+      play(canvas.current!, clips, b, from, control.signal, setAt).then(() => { if (!control.signal.aborted) setAt(0); }, (e: Error) => { note(`LỖI phát thử: ${e.message}`); setError(`Không phát thử được: ${e.message}`); })
+        .finally(() => { if (playing.current === control) { playing.current = null; setLive(false); } });
+    }, 50);
+  }
+  const halt = () => playing.current?.abort();
+
   /** Làm theo tin nhắn. Một ý không làm được thì không sửa gì cả. */
   function chat(asked: string) {
     try {
-      const commands = understand(asked, text.map((p) => p.words.map((w) => w.text).join(" ")), view, picked), replies: string[] = [];
-      let next = edits, last = false;
+      const commands = understand(asked, [...text.map((p) => p.words.map((w) => w.text).join(" ")), ...project.titles.map((t) => t.text)], view, picked), replies: string[] = [];
+      let next = edits, last = false, watch = false;
       for (const c of commands) {
         if (c.do === "undo" || c.do === "redo") {
           const back = (c.do === "undo" ? undo : redo)(next);
@@ -66,6 +90,7 @@ export function App() {
           next = back;
           replies.push(c.do === "undo" ? "Đã hoàn tác." : "Đã làm lại.");
         } else if (c.do === "export") { last = true; replies.push("Đang xuất video."); }
+        else if (c.do === "preview") { watch = true; replies.push("Đang phát thử."); }
         else {
           const { project: now, reply } = apply(next.now, c, { scenes, faces: faces ?? [], gaps: gaps ?? [], length, at: view });
           next = { now, past: [...next.past, next.now].slice(-20), future: [] };
@@ -75,6 +100,7 @@ export function App() {
       setEdits(next);
       setAnswer({ ok: true, asked, text: replies.join(" ") });
       if (last) render(build(next.now, scenes, faces ?? [], length));
+      else if (watch) watchFrom(0, build(next.now, scenes, faces ?? [], length));
       return true;
     } catch (e) {
       if (!(e instanceof NotUnderstood)) note(`LỖI khi nhắn: ${(e as Error).message}`);
@@ -110,7 +136,7 @@ export function App() {
     if (!clip.audio) throw new Error("Clip người dẫn không có tiếng. Hãy chọn clip bạn đang nói.");
     const old = recall<Saved>(clip.id);
     setPerson(clip);
-    setEdits({ now: { ...EMPTY, ...(old?.phrases && { phrases: old.phrases, choices: old.choices ?? {}, look: old.look ?? EMPTY.look, cuts: old.cuts ?? [] }) }, past: old?.past ?? [], future: [] });
+    setEdits({ now: { ...EMPTY, ...(old?.phrases && { phrases: old.phrases, choices: old.choices ?? {}, look: old.look ?? EMPTY.look, cuts: old.cuts ?? [], titles: old.titles ?? [] }) }, past: (old?.past ?? []).map((p) => ({ ...EMPTY, ...p })), future: [] });
     setGaps(old?.gaps ?? null);
     setAnswer(null);
     setPicked(false);
@@ -182,6 +208,7 @@ export function App() {
   };
 
   const render = (b: Built = built) => long(async (signal) => {
+    halt();
     say("xuất video");
     const t = performance.now();
     const file = await make(clips, b.shots, b.lines, b.style, b.spans, signal, (value) => setWork({ label: "xuất video", value }));
@@ -231,8 +258,10 @@ export function App() {
         <>
           <section>
             <h2>2. Xem và sửa</h2>
-            <Preview clips={clips} built={built} at={view} idle={!work} />
-            <p className="length">Video dài {built.duration.toFixed(1).replace(".", ",")} giây{length - built.duration > 0.05 && `, đã cắt ${(length - built.duration).toFixed(1).replace(".", ",")} giây`}</p>
+            <Preview canvas={canvas} clips={clips} built={built} at={view} idle={!work && !live} />
+            <input type="range" className="seek" aria-label="Vị trí đang xem" min={0} max={built.duration} step={0.05} disabled={!!work} value={view} onChange={(e) => { halt(); setAt(Number(e.target.value)); }} />
+            <button className="button quiet" disabled={!!work} onClick={() => (live ? halt() : watchFrom(view > built.duration - 0.3 ? 0 : view))}>{live ? "Dừng phát" : "Phát thử"}</button>
+            <p className="length">Giây {view.toFixed(1).replace(".", ",")}. Video dài {built.duration.toFixed(1).replace(".", ",")} giây{length - built.duration > 0.05 && `, đã cắt ${(length - built.duration).toFixed(1).replace(".", ",")} giây`}</p>
             <Chat disabled={!!work} answer={answer} onSend={chat} />
             <div className="pair">
               <button className="button quiet" disabled={!!work || !edits.past.length} onClick={() => { setEdits(undo); setAnswer(null); }}>Hoàn tác</button>
@@ -256,17 +285,31 @@ export function App() {
                   {value && <span className="dot" style={{ background: value }} />}{name}</label>
               ))}
             </fieldset>
+            <h3>Chữ thêm</h3>
+            {project.titles.map((t) => {
+              const now = built.titles.find((b) => b.id === t.id)!, set = (next: Partial<typeof t>) => change({ ...project, titles: project.titles.map((k) => (k.id === t.id ? { ...k, ...next } : k)) });
+              return (
+                <div key={t.id} className="title">
+                  <Line text={t.text} most={LONGEST_TITLE} label="Nội dung chữ thêm" disabled={!!work} onSave={(value) => { set({ text: value.trim() }); setAt(now.start + 0.3); }} />
+                  <Seconds label="Từ giây" value={now.start} max={built.duration - 0.5} disabled={!!work} onSave={(v) => { set({ start: toSource(spans(project.cuts, length), v) }); setAt(v + 0.3); }} />
+                  <Seconds label="Hiện mấy giây" value={now.length} min={0.5} max={built.duration - now.start} disabled={!!work} onSave={(v) => set({ length: v })} />
+                  <button className="link" disabled={!!work} onClick={() => change({ ...project, titles: project.titles.filter((k) => k.id !== t.id) })}>Xóa chữ này</button>
+                </div>
+              );
+            })}
+            <button className="button quiet" disabled={!!work} onClick={() => { halt(); change(addTitle(project, "", Math.min(view, built.duration - 0.5), Math.min(3, built.duration - Math.min(view, built.duration - 0.5)), length)); }}>Thêm chữ ở giây {view.toFixed(1).replace(".", ",")}</button>
+            <h3>Lời dẫn và hình</h3>
             <ol>
               {rows.map((row, i) => {
                 const phrase = built.phrases[i], hidden = phrase.words.every((w) => w.look?.hidden), scene = scenes.find((s) => s.id === row.shots[0].scene);
                 const middle = Math.min(row.end - 0.05, phrase.words.at(-1)!.start + 0.05);
                 return (
                   <li key={row.id} className={view >= row.start && view < row.end ? "now" : ""}>
-                    <button className="look" onClick={() => { setAt(middle); setPicked(true); }} aria-label={`Xem khung lúc ${clock(row.start)}`}>
+                    <button className="look" onClick={() => { halt(); setAt(middle); setPicked(true); }} aria-label={`Xem khung lúc ${clock(row.start)}`}>
                       {scene ? <img src={scene.thumb} alt="" /> : <span>Người dẫn</span>}<b>{clock(row.start)}</b>
                     </button>
                     <div>
-                      <Line phrase={phrase} disabled={!!work} onSave={(value) => { change(retype(project, phrase.id, value, length)); setAt(middle); }} />
+                      <Line text={phrase.words.map((w) => w.text).join(" ")} label="Chữ trên hình" disabled={!!work} onSave={(value) => { change(retype(project, phrase.id, value, length)); setAt(middle); }} />
                       <select aria-label="Hình cho câu này" disabled={!!work} value={choices[row.id] ?? ""} onChange={(e) => {
                         const { [row.id]: _, ...rest } = choices;
                         change({ ...project, choices: e.target.value ? { ...rest, [row.id]: e.target.value } : rest });
@@ -347,17 +390,30 @@ function Chat({ disabled, answer, onSend }: { disabled: boolean; answer: { ok: b
   );
 }
 
-function Line({ phrase, disabled, onSave }: { phrase: Phrase; disabled: boolean; onSave: (text: string) => void }) {
-  const text = phrase.words.map((w) => w.text).join(" ");
+function Seconds({ label, value, min = 0, max, disabled, onSave }: { label: string; value: number; min?: number; max: number; disabled: boolean; onSave: (value: number) => void }) {
+  const shown = value.toFixed(1).replace(".", ","), [draft, setDraft] = useState(shown);
+  useEffect(() => setDraft(shown), [shown]);
+  const save = () => {
+    const v = Number(draft.replace(",", "."));
+    if (draft === shown) return;
+    if (!draft.trim() || !Number.isFinite(v)) return setDraft(shown);
+    const next = Math.min(max, Math.max(min, v));
+    setDraft(next.toFixed(1).replace(".", ","));
+    onSave(next);
+  };
+  return <label>{label}<input type="text" inputMode="decimal" disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} /></label>;
+}
+
+function Line({ text, label, most, disabled, onSave }: { text: string; label: string; most?: number; disabled: boolean; onSave: (text: string) => void }) {
   const [draft, setDraft] = useState(text);
   useEffect(() => setDraft(text), [text]);
-  return <textarea aria-label="Chữ trên hình" rows={2} disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)}
+  return <textarea aria-label={label} placeholder={label} maxLength={most} rows={2} disabled={disabled} value={draft} onChange={(e) => setDraft(e.target.value)}
     onBlur={() => { if (!draft.trim()) setDraft(text); else if (draft.trim() !== text) onSave(draft); }} />;
 }
 
 /** Khung hình đang chọn, vẽ bằng chính mã xuất video. */
-function Preview({ clips, built, at, idle }: { clips: Map<string, Clip>; built: Built; at: number; idle: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null), queue = useRef(Promise.resolve());
+function Preview({ canvas, clips, built, at, idle }: { canvas: RefObject<HTMLCanvasElement | null>; clips: Map<string, Clip>; built: Built; at: number; idle: boolean }) {
+  const queue = useRef(Promise.resolve());
   const [error, setError] = useState("");
   useEffect(() => {
     if (!idle) return;
@@ -369,7 +425,7 @@ function Preview({ clips, built, at, idle }: { clips: Map<string, Clip>; built: 
       setError("");
     }).catch((e: Error) => setError(e.message));
     return () => { old = true; };
-  }, [clips, built, at, idle]);
+  }, [canvas, clips, built, at, idle]);
   return (
     <>
       <canvas ref={canvas} width={WIDTH} height={HEIGHT} role="img" aria-label={`Khung hình lúc ${clock(at)}`} />

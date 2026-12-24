@@ -81,8 +81,35 @@ test("hình: chèn cảnh, bỏ cảnh, thiếu cảnh thì báo", () => {
   assert.equal(show(send("chuyển cảnh cắt thẳng")).style.whip, 0);
 });
 
+test("chữ thêm: đúng lúc, sửa và xóa bằng lời, không đè mặt hay chữ khác, theo đúng chỗ khi cắt", () => {
+  const p = send('thêm chữ "Giá 6,8 tỷ còn thương lượng cho khách thiện chí" ở giây 5'), all = send('thêm chữ "Hẻm xe hơi" từ giây 1 đến giây 3', p);
+  assert.deepEqual(all.titles.map((t) => [t.start, t.length]), [[5, 3], [1, 2]]);
+  assert.deepEqual(words(all), words(start));
+  const faces = Array.from({ length: 30 }, (_, time) => ({ time, box: [0.3, 0.12, 0.7, 0.35] as [number, number, number, number] })), b = build(all, x.scenes, faces, clock);
+  const extra = b.lines.slice(-4).filter((l) => l.words.every((w) => w.hot && w.start === l.words[0].start) && [5, 1].includes(l.words[0].start));
+  assert.ok(extra.length >= 3); // câu dài tự xuống dòng
+  for (const l of extra) {
+    const half = b.style.accent.size * l.words[0].look!.size! * 0.6;
+    if (b.shots.some((s) => s.source === "presenter" && s.start < l.end && s.end > l.words[0].start)) assert.ok(l.y - half > 0.35);
+    assert.ok(l.y - half >= 0.09 && l.y + half <= 0.8 + 1e-9);
+    for (const c of b.lines) if (!extra.includes(c) && c.words[0].start < l.end && c.end > l.words[0].start) assert.ok(Math.abs(c.y - l.y) > half);
+  }
+  assert.ok(b.lines.some((l) => l.words.some((w) => w.text === "6,8\u00a0tỷ"))); // số và đơn vị không tách dòng
+  // Mặt ở giữa khung như clip thật: câu dài phải thu nhỏ để không đè chữ lời nói.
+  const mid = build(p, x.scenes, faces.map((f) => ({ ...f, box: [0.45, 0.34, 0.62, 0.47] })), clock), long = mid.lines.filter((l) => l.words[0].look?.size);
+  for (const l of long) for (const c of mid.lines) if (!long.includes(c) && c.words[0].start < l.end && c.end > l.words[0].start)
+    assert.ok(Math.abs(c.y - l.y) >= mid.style.accent.size * l.words[0].look!.size! * 0.6 + mid.style.main.size * 0.6 - 1e-9);
+  assert.equal(send('đổi chữ "hẻm xe hơi" thành "Hẻm 6 mét"', all).titles[1].text, "Hẻm 6 mét");
+  assert.equal(send("chữ giá màu đỏ", all).titles[0].look?.color, "#ff3b30");
+  assert.equal(send('xóa chữ "hẻm xe hơi"', all).titles.length, 1);
+  const cut = send("cắt từ giây 0 đến giây 3", all);
+  assert.deepEqual(show(cut).titles.map((t) => Math.round(t.start * 10) / 10), [2]);
+  fails('thêm chữ "A" ở giây 900');
+  fails(`thêm chữ "${"a ".repeat(60)}" ở giây 1`);
+});
+
 test("việc bản điện thoại chưa có thì nói rõ, không sửa gì", () => {
-  for (const t of ["thêm chữ \"Hẻm xe hơi\" ở giây 8", "chuyển cảnh chớp sáng", "đưa chữ ra sau lưng người", "xem thử", "thêm nhạc nền", "abc xyz"]) fails(t);
+  for (const t of ["chuyển cảnh chớp sáng", "đưa chữ ra sau lưng người", "đổi tiêu đề sang màu đỏ", "thêm nhạc nền", "abc xyz"]) fails(t);
 });
 
 test("tìm khoảng lặng: chừa hơi thở, bỏ qua khi tiếng nền to", () => {

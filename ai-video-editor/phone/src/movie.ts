@@ -6,11 +6,11 @@ import {
 import { LABELS, type Label, type Scene, type Shot } from "./plan.ts";
 import { toOutput, toSource, type Span } from "./edit.ts";
 import { RATE } from "./speech.ts";
-import { drawLine, fonts, HEIGHT, whip, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
+import { drawLines, fonts, HEIGHT, whip, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
 
 export const LIMIT = 90; // giây lời dẫn
 const FPS = 30;
-export interface Clip { id: string; name: string; video: InputVideoTrack; audio: InputAudioTrack | null; first: number; duration: number; width: number; height: number; summary: string }
+export interface Clip { id: string; name: string; file: File; video: InputVideoTrack; audio: InputAudioTrack | null; first: number; duration: number; width: number; height: number; summary: string }
 
 export async function open(file: File): Promise<Clip> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
@@ -24,7 +24,7 @@ export async function open(file: File): Promise<Clip> {
     + `${duration.toFixed(1)} giây, ${(file.size / 1e6).toFixed(0)} MB`;
   if (!decodable) throw new Error(`Trình duyệt này không đọc được "${file.name}" (${codec}).`);
   // Tên tệp có thể đổi mỗi lần chọn từ thư viện ảnh, nên nhận ra clip cũ bằng dung lượng và thời lượng.
-  return { id: `${file.size}-${duration.toFixed(3)}`, name: file.name, video, audio, first: Math.max(0, first), duration, width, height, summary };
+  return { id: `${file.size}-${duration.toFixed(3)}`, name: file.name, file, video, audio, first: Math.max(0, first), duration, width, height, summary };
 }
 
 // ---------- Tiếng ----------
@@ -53,15 +53,20 @@ async function audioSource(track: InputAudioTrack) {
   return new EncodedAudioPacketSource(codec);
 }
 
-/** Tiếng 16 kHz một kênh cho bộ nghe. Dùng bộ giải mã của trang vì iOS trước bản 26 chưa có AudioDecoder. */
-export async function sound(clip: Clip, end: number): Promise<Float32Array> {
+/** Riêng phần tiếng đã cắt, thành một tệp MP4 nhỏ. */
+export async function track(clip: Clip, kept: Span[]): Promise<ArrayBuffer> {
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
   const source = await audioSource(clip.audio!);
   output.addAudioTrack(source);
   await output.start();
-  await copyAudio(clip.audio!, source, [{ start: 0, end, from: 0 }]);
+  await copyAudio(clip.audio!, source, kept);
   await output.finalize();
-  const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(output.target.buffer!);
+  return output.target.buffer!;
+}
+
+/** Tiếng 16 kHz một kênh cho bộ nghe. Dùng bộ giải mã của trang vì iOS trước bản 26 chưa có AudioDecoder. */
+export async function sound(clip: Clip, end: number): Promise<Float32Array> {
+  const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await track(clip, [{ start: 0, end, from: 0 }]));
   const mono = new Float32Array(decoded.length);
   for (let c = 0; c < decoded.numberOfChannels; c++) decoded.getChannelData(c).forEach((v, i) => { mono[i] += v / decoded.numberOfChannels; });
   return mono;
@@ -186,7 +191,7 @@ export async function still(g: CanvasRenderingContext2D, clips: Map<string, Clip
   fill(g, sample, clip);
   sample.close();
   whip(g, whips(shots, style.whip), t);
-  drawLine(g, lines, t, style);
+  drawLines(g, lines, t, style);
 }
 
 export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, kept: Span[], stop: AbortSignal, progress: (value: number) => void): Promise<File> {
@@ -205,7 +210,7 @@ export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[
       let slot = a;
       for await (const sample of new VideoSampleSink(clip.video).samplesAtTimestamps(times)) {
         if (stop.aborted) { sample?.close(); throw new DOMException("Đã dừng.", "AbortError"); }
-        if (sample) { fill(g, sample, clip); sample.close(); whip(g, cuts, slot / FPS); drawLine(g, lines, slot / FPS, style); }
+        if (sample) { fill(g, sample, clip); sample.close(); whip(g, cuts, slot / FPS); drawLines(g, lines, slot / FPS, style); }
         const frame = new VideoSample(canvas, { timestamp: slot / FPS, duration: 1 / FPS });
         await video.add(frame);
         frame.close();

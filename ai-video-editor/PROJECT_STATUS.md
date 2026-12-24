@@ -95,13 +95,15 @@ Hướng chính từ 24/12/2026: người dùng dựng video trên vivo X200 Pro
 - PhoWhisper không có mốc từng từ: tách tiếng ở chỗ ngắt hơi rồi chia đều theo phần có tiếng. So với bản máy tính trên clip 27 giây: lệch giữa 0,08 giây, 90% dưới 0,24 giây.
 - Chạy nhiều nhân nhờ `sw.js` thêm header (GitHub Pages không cho đặt): trên máy thử 27 giây lời nói từ 40 giây còn 23 giây với 2 nhân. Lỗi thì tự chạy lại một nhân.
 - Nhận cảnh chỉ đọc khung chính của video, không giải mã cả clip.
-- Nhắn để sửa: bộ hiểu câu chuyển từ bản máy tính, dùng chung 114 câu kiểm thử (`phone/src/chat.cases.json` xuất từ `backend/tests/chat_cases.py`). Một ý không làm được thì cả tin nhắn không sửa gì. Chưa làm trên điện thoại và báo rõ khi được nhắn: thêm chữ riêng, chữ sau lưng người, chớp sáng, tối dần, phát thử, nhạc.
+- Nhắn để sửa: bộ hiểu câu chuyển từ bản máy tính, dùng chung 114 câu kiểm thử (`phone/src/chat.cases.json` xuất từ `backend/tests/chat_cases.py`). Một ý không làm được thì cả tin nhắn không sửa gì. Chưa làm trên điện thoại và báo rõ khi được nhắn: chữ sau lưng người, chớp sáng, tối dần, nhạc.
+- Chữ thêm: nội dung do người dùng gõ, có giây hiện và độ dài; tự xuống dòng, thu nhỏ tới 60% và dời chỗ để không đè mặt và chữ lời nói.
+- Phát thử: tiếng đã cắt làm đồng hồ, hai thẻ video thay phiên nạp trước đoạn kế tiếp. Trên Chromium không có card đồ họa: 23 khung/giây, hình lệch tiếng nhiều nhất 0,07 giây. Chưa đo trên điện thoại thật; mỗi lần phát ghi số đo vào Thông số chạy máy.
 - Cắt khoảng lặng: chỗ nghỉ từ 0,55 giây, chừa 0,2 giây sau lời và 0,15 giây trước lời; tiếng nền gần bằng tiếng nói thì không cắt. Gói tiếng được bỏ nguyên gói, không nén lại. Đo trên clip thử: 4/4 chỗ lặng, tiếng lệch hình nhiều nhất 0,03 giây (tiếng 22 kHz; tiếng 48 kHz có gói ngắn hơn nên lệch ít hơn).
 - Hoàn tác, làm lại: 20 bước; phần hoàn tác còn sau khi tải lại trang.
-- Kiểm thử: 15 bài `npm test` cho ghép cảnh, chia từ, vị trí chữ, lệnh nhắn, cắt thời gian; đi hết luồng trên Chromium cỡ iPhone với người dẫn thật, 5 clip nhà, dừng giữa chừng, xuất lại, tải lại trang.
+- Kiểm thử: 16 bài `npm test` cho ghép cảnh, chia từ, vị trí chữ, lệnh nhắn, cắt thời gian; đi hết luồng trên Chromium cỡ iPhone với người dẫn thật, 5 clip nhà, dừng giữa chừng, xuất lại, tải lại trang.
 - **Bản này chưa chạy trên điện thoại thật.** Chưa thử HDR, clip nhà HEVC, hay nhiều clip nặng cùng lúc trên iPhone.
 
-Còn thiếu so với bản máy tính: phân tích video mẫu mới, chữ sau lưng người, phát thử cả video, dời thời điểm chữ. Chỉ dùng 90 giây đầu của lời dẫn; video ngang bị cắt hai bên cho vừa khung dọc.
+Còn thiếu so với bản máy tính: phân tích video mẫu mới, chữ sau lưng người, dời thời điểm chữ lời nói. Chỉ dùng 90 giây đầu của lời dẫn; video ngang bị cắt hai bên cho vừa khung dọc.
 
 ## Quyết định kỹ thuật
 
