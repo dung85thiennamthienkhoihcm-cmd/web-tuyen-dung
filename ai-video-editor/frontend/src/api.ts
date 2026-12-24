@@ -20,12 +20,65 @@ export interface Asset {
   progress: number;
   error: string | null;
   metadata: Metadata | null;
+  content_status: "queued" | "processing" | "ready" | "failed" | null;
+  content_stage: string;
+  content_progress: number;
+  content_error: string | null;
+  content: Transcript | SceneList | null;
+}
+export type SpeechModel = "accurate" | "light";
+export interface Transcript {
+  kind: "transcript";
+  phrases: { id: string; edited: boolean; words: { text: string; start: number; end: number; probability: number }[] }[];
+  silences: { start: number; end: number }[];
+}
+export interface Scene {
+  id: string;
+  start: number;
+  end: number;
+  label: string;
+  guess: string;
+  confidence: number;
+  quality: number;
+  edited: boolean;
+}
+export interface SceneList {
+  kind: "scenes";
+  scenes: Scene[];
+}
+export interface Shot {
+  source: string;
+  scene_id: string | null;
+  start: number;
+  end: number;
+  source_start: number;
+}
+export interface PlanItem {
+  phrase_id: string;
+  start: number;
+  end: number;
+  text: string;
+  unsure: boolean;
+  topic: string;
+  topic_name: string;
+  choice: string | null;
+  reason: string;
+  shots: Shot[];
+}
+export interface Plan {
+  items: PlanItem[];
+  silences: { start: number; end: number }[];
+}
+export interface SceneLabels {
+  labels: Record<string, string>;
+  unsure_below: number;
 }
 export interface Project {
   id: string;
   name: string;
   aspect_ratio: AspectRatio;
   style_id: string | null;
+  speech_model: SpeechModel;
   updated_at: string;
 }
 export type ProjectSummary = Project & { asset_count: number };

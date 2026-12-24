@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Alert } from "./Alert";
 import { api, formatBytes, type Health } from "./api";
+import { MatchPage } from "./MatchPage";
 import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
 import { StyleList } from "./StyleList";
@@ -9,12 +10,12 @@ import { StylePage } from "./StylePage";
 import "./style.css";
 
 function currentPage() {
-  const [, page, id] = location.hash.split("/");
-  return { page, id };
+  const [, page, id, tab] = location.hash.split("/");
+  return { page, id, tab };
 }
 
 function App() {
-  const [{ page, id }, setPage] = useState(currentPage);
+  const [{ page, id, tab }, setPage] = useState(currentPage);
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
 
@@ -44,7 +45,8 @@ function App() {
         {health?.status === "degraded" && (
           <Alert>Máy chưa cài FFmpeg nên chưa xử lý được video. Xem cách cài trong README.md.</Alert>
         )}
-        {page === "du-an" && id ? <ProjectPage key={id} id={id} health={health} />
+        {page === "du-an" && id && tab === "ghep-canh" ? <MatchPage key={id} id={id} />
+          : page === "du-an" && id ? <ProjectPage key={id} id={id} health={health} />
           : page === "phong-cach" && id ? <StylePage key={id} id={id} />
           : page === "phong-cach" ? <StyleList />
           : <ProjectList />}

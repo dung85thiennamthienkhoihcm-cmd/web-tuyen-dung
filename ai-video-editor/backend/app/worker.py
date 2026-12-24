@@ -17,6 +17,9 @@ from .db import Database
 
 log = logging.getLogger("ave.worker")
 
+# Loại việc theo thứ tự ưu tiên: bảng và tiền tố của các cột trạng thái.
+JOBS = {"asset": ("assets", ""), "content": ("assets", "content_"), "style": ("styles", "")}
+
 
 class Cancelled(Exception):
     pass
@@ -38,6 +41,7 @@ class Worker:
         with self.db.connect() as c:
             for table in ("assets", "styles"):
                 c.execute(f"UPDATE {table} SET status = 'queued', progress = 0 WHERE status = 'processing'")
+            c.execute("UPDATE assets SET content_status = 'queued', content_progress = 0 WHERE content_status = 'processing'")
         self._thread.start()
         self.wake()
 
@@ -70,16 +74,16 @@ class Worker:
             if claimed is None:
                 self._wake.wait()
                 continue
-            table, row = claimed
+            job, row = claimed
             try:
-                (self._process_asset if table == "assets" else self._analyse_style)(row)
+                {"asset": self._process_asset, "content": self._analyse_content, "style": self._analyse_style}[job](row)
             except Cancelled:
                 log.info("Đã dừng xử lý %s", row["id"])
             except media.MediaError as e:
-                self._fail(table, row["id"], str(e))
+                self._fail(job, row["id"], str(e))
             except Exception:
                 log.exception("Lỗi xử lý %s", row["id"])
-                self._fail(table, row["id"], "Lỗi không mong muốn khi xử lý, xem nhật ký của ứng dụng.")
+                self._fail(job, row["id"], "Lỗi không mong muốn khi xử lý, xem nhật ký của ứng dụng.")
             finally:
                 with self._idle:
                     self._current = None
@@ -88,18 +92,57 @@ class Worker:
     def _claim(self):
         # Giữ khóa suốt quá trình nhận việc để cancel() không lọt vào giữa.
         with self._lock, self.db.connect() as c:
-            for table in ("assets", "styles"):  # video trước, phân tích sau
-                row = c.execute(f"SELECT * FROM {table} WHERE status = 'queued' ORDER BY created_at LIMIT 1").fetchone()
+            for job, (table, prefix) in JOBS.items():
+                row = c.execute(
+                    f"SELECT * FROM {table} WHERE {prefix}status = 'queued' ORDER BY created_at LIMIT 1").fetchone()
                 if row:
-                    c.execute(f"UPDATE {table} SET status = 'processing', progress = 0, error = NULL WHERE id = ?", (row["id"],))
+                    c.execute(f"UPDATE {table} SET {prefix}status = 'processing', {prefix}progress = 0, {prefix}error = NULL "
+                              "WHERE id = ?", (row["id"],))
                     self._current = row["id"]
                     self._cancelled = False
-                    return table, row
+                    return job, row
             return None
 
-    def _fail(self, table: str, row_id: str, message: str) -> None:
+    def _fail(self, job: str, row_id: str, message: str) -> None:
+        table, prefix = JOBS[job]
         with self.db.connect() as c:
-            c.execute(f"UPDATE {table} SET status = 'failed', error = ? WHERE id = ?", (message, row_id))
+            c.execute(f"UPDATE {table} SET {prefix}status = 'failed', {prefix}error = ? WHERE id = ?", (message, row_id))
+
+    def _reporter(self, job: str, row_id: str):
+        """Hàm báo tiến độ; cũng là chỗ dừng việc khi người dùng hủy."""
+        table, prefix = JOBS[job]
+        last = ("", 0.0)
+
+        def progress(stage: str, done: float) -> None:
+            nonlocal last
+            if self._cancelled or self._stopping.is_set():
+                raise Cancelled
+            if stage != last[0] or abs(done - last[1]) >= 0.01:
+                last = (stage, done)
+                with self.db.connect() as c:
+                    c.execute(f"UPDATE {table} SET {prefix}stage = ?, {prefix}progress = ? WHERE id = ?", (stage, done, row_id))
+        return progress
+
+    def _analyse_content(self, row) -> None:
+        progress, meta = self._reporter("content", row["id"]), json.loads(row["metadata"])
+        folder, models = self.settings.project_dir(row["project_id"]), self.settings.resources_dir
+        source = folder / "originals" / row["stored_name"]
+        if row["role"] == "presenter":
+            from .speech import transcribe
+
+            with self.db.connect() as c:
+                size = c.execute("SELECT speech_model FROM projects WHERE id = ?", (row["project_id"],)).fetchone()[0]
+            resources.ensure(models, resources.speech_files(size), "1,6 GB" if size == "accurate" else "0,5 GB",
+                             lambda f: progress("Tải mô hình nghe (chỉ lần đầu)", f))
+            result = transcribe(source, meta, models / f"whisper-{size}", progress)
+        else:
+            from .scenes import find_scenes
+
+            resources.ensure(models, resources.SCENE_FILES, "90 MB", lambda f: progress("Tải mô hình nhận cảnh (chỉ lần đầu)", f))
+            result = find_scenes(source, meta, models, folder / "derived", row["id"], progress)
+        with self.db.connect() as c:
+            c.execute("UPDATE assets SET content_status = 'ready', content_stage = '', content_progress = 1, content = ? WHERE id = ?",
+                      (result.model_dump_json(), row["id"]))
 
     def _analyse_style(self, row) -> None:
         from .analysis import analyse  # nạp OpenCV và ONNX chỉ khi cần
@@ -109,19 +152,10 @@ class Worker:
             asset = c.execute("SELECT * FROM assets WHERE id = ?", (row["source_asset_id"],)).fetchone()
         if asset is None:
             raise media.MediaError("Video mẫu đã bị xóa.")
-        last = ("", 0.0)
-
-        def progress(stage: str, done: float) -> None:
-            nonlocal last
-            if self._cancelled or self._stopping.is_set():
-                raise Cancelled
-            if stage != last[0] or done - last[1] >= 0.01:
-                last = (stage, done)
-                with self.db.connect() as c:
-                    c.execute("UPDATE styles SET stage = ?, progress = ? WHERE id = ?", (stage, done, style_id))
-
+        progress = self._reporter("style", style_id)
         try:
-            resources.ensure(self.settings.resources_dir, lambda f: progress("Tải mô hình và font (chỉ lần đầu)", f))
+            resources.ensure(self.settings.resources_dir, resources.style_files(), "61 MB",
+                             lambda f: progress("Tải mô hình và font (chỉ lần đầu)", f))
             source = self.settings.project_dir(asset["project_id"]) / "originals" / asset["stored_name"]
             dna = analyse(source, json.loads(asset["metadata"]), self.settings.resources_dir, folder, progress)
             with self.db.connect() as c:

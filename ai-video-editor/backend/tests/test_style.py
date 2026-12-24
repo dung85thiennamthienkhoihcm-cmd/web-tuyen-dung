@@ -19,7 +19,7 @@ W, H, FPS = 720, 1280, 30
 def res(tmp_path_factory):
     """Mô hình và font thật; đặt AVE_TEST_RESOURCES để khỏi tải lại mỗi lần chạy."""
     folder = Path(os.environ.get("AVE_TEST_RESOURCES") or tmp_path_factory.mktemp("resources"))
-    resources.ensure(folder)
+    resources.ensure(folder, resources.style_files(), "")
     return folder
 
 
@@ -163,11 +163,9 @@ def test_deleting_reference_stops_analysis(client, settings, reference, res):
     assert not settings.style_dir(sid).exists()
 
 
-def test_corrupt_download_is_rejected(tmp_path, monkeypatch):
+def test_corrupt_download_is_rejected(tmp_path):
     fake = tmp_path / "x"
     fake.write_bytes(b"sai noi dung")
-    monkeypatch.setattr(resources, "OCR_FILES", {"m.onnx": (fake.as_uri(), "0" * 64)})
-    monkeypatch.setattr(resources, "FONT_FILES", {})
     with pytest.raises(media.MediaError):
-        resources.ensure(tmp_path / "r")
+        resources.ensure(tmp_path / "r", {"m.onnx": (fake.as_uri(), "0" * 64)}, "")
     assert not list((tmp_path / "r").iterdir())

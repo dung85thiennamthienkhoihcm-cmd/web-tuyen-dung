@@ -1,4 +1,4 @@
-"""Mô hình OCR và font miễn phí, tải một lần về máy rồi dùng ngoại tuyến.
+"""Mô hình và font miễn phí, tải một lần về máy rồi dùng ngoại tuyến.
 
 Mỗi tệp ghim phiên bản và mã SHA-256, nên nguồn có đổi nội dung cũng không lọt vào máy.
 Chỉ có tải xuống; không gửi video hay thông tin nào đi.
@@ -58,30 +58,67 @@ def local_font_name(source: str) -> str:
     return source.rsplit("/", 1)[-1]
 
 
-def ensure(folder: Path, progress: Callable[[float], None] = lambda _f: None) -> None:
-    """Tải những tệp còn thiếu. Tệp chỉ vào đúng tên sau khi đã khớp mã SHA-256."""
-    wanted = dict(OCR_FILES)
-    for source, digest in FONT_FILES.items():
-        wanted[local_font_name(source)] = (f"{_GF}/{quote(source)}", digest)
+# Whisper (MIT), bản CTranslate2 chạy trên CPU.
+SPEECH_SOURCES = {
+    "accurate": f"{_HF}/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+    "light": f"{_HF}/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120",
+}
+_SPEECH_FILES = {
+    "accurate": {
+        "config.json": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e",
+        "preprocessor_config.json": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+        "tokenizer.json": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+        "vocabulary.json": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
+        "model.bin": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+    },
+    "light": {
+        "config.json": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828",
+        "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+        "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+        "model.bin": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+    },
+}
+# CLIP ViT-B/32 (MIT), phần nhìn ảnh.
+SCENE_FILES = {
+    "scene_vision.onnx": (
+        f"{_HF}/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
+        "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299"),
+}
+
+
+def style_files() -> dict[str, tuple[str, str]]:
+    return OCR_FILES | {local_font_name(s): (f"{_GF}/{quote(s)}", digest) for s, digest in FONT_FILES.items()}
+
+
+def speech_files(size: str) -> dict[str, tuple[str, str]]:
+    return {f"whisper-{size}/{name}": (f"{SPEECH_SOURCES[size]}/{name}", digest) for name, digest in _SPEECH_FILES[size].items()}
+
+
+def ensure(folder: Path, wanted: dict[str, tuple[str, str]], size: str, progress: Callable[[float], None] = lambda _f: None) -> None:
+    """Tải những tệp còn thiếu. Tệp chỉ vào đúng tên sau khi đã khớp mã SHA-256. size: dung lượng để báo người dùng."""
     folder.mkdir(parents=True, exist_ok=True)
     missing = [name for name in wanted if not (folder / name).exists()]
     for number, name in enumerate(missing):
-        progress(number / len(missing))
         url, digest = wanted[name]
-        partial = folder / (name + ".part")
+        target = folder / name
+        target.parent.mkdir(exist_ok=True)
+        partial = target.with_name(target.name + ".part")
         try:
             with urllib.request.urlopen(url, timeout=60) as response, partial.open("wb") as out:
-                seen = hashlib.sha256()
+                total = int(response.headers.get("content-length") or 0)
+                seen, received = hashlib.sha256(), 0
                 while chunk := response.read(1024 * 1024):
                     seen.update(chunk)
                     out.write(chunk)
+                    received += len(chunk)
+                    progress((number + (received / total if total else 0)) / len(missing))
         except OSError:
             partial.unlink(missing_ok=True)
-            raise MediaError(
-                "Lần phân tích đầu tiên cần mạng để tải mô hình đọc chữ và font (khoảng 65 MB). "
-                "Kiểm tra kết nối rồi bấm Thử lại."
-            )
+            raise MediaError(f"Lần đầu cần mạng và chỗ trống trên đĩa để tải mô hình miễn phí ({size}). Kiểm tra rồi bấm Thử lại.")
+        except BaseException:  # người dùng dừng giữa chừng
+            partial.unlink(missing_ok=True)
+            raise
         if seen.hexdigest() != digest:
             partial.unlink(missing_ok=True)
             raise MediaError(f"Tệp {name} tải về không khớp mã kiểm tra nên đã bị bỏ.")
-        partial.replace(folder / name)
+        partial.replace(target)

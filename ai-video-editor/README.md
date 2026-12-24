@@ -2,7 +2,7 @@
 
 Ứng dụng dựng video bất động sản theo video mẫu, chạy trên máy tính cá nhân. Không dùng dịch vụ trả phí, không gửi video ra ngoài.
 
-Hiện có quản lý tư liệu và phân tích phong cách video mẫu; chưa dựng được video. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Hiện có quản lý tư liệu, phân tích phong cách video mẫu, nhận diện lời dẫn và ghép cảnh theo lời nói (xem thử được); chưa xuất được video. Tính năng nào đã xong, tính năng nào chưa: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Cài đặt
 
@@ -26,6 +26,14 @@ Lần đầu lệnh này cần mạng để tải thư viện. Sau đó mở htt
 Tải video mẫu vào mục C của dự án rồi bấm "Phân tích phong cách". Lần đầu ứng dụng tải khoảng 65 MB mô hình đọc chữ và font miễn phí về `data/resources/`, sau đó chạy ngoại tuyến. Chỉ có tải xuống, video không rời khỏi máy. Video 40 giây mất khoảng 2 đến 3 phút trên máy 4 nhân, không cần card đồ họa.
 
 Mô hình: PP-OCRv6 của PaddlePaddle và bản tinh chỉnh tiếng Việt `antialberteinstein/PP-OCRv6-small-rec-vi` (đều Apache-2.0). Bản tiếng Việt được huấn luyện trên VinText, bộ dữ liệu công bố cho mục đích nghiên cứu: nên xem điều khoản đó trước khi bán ứng dụng này. Font từ Google Fonts (SIL OFL 1.1).
+
+## Lời dẫn và ghép cảnh
+
+Tải video người dẫn (mục A) và các clip căn nhà (mục B), rồi mở "Lời dẫn và ghép cảnh". Lần đầu ứng dụng tải mô hình nghe tiếng Việt (1,6 GB, hoặc 0,5 GB nếu chọn bản nhẹ) và mô hình nhận cảnh (89 MB). Sau đó chạy ngoại tuyến.
+
+Kiểm tra lại chữ nghe sai và loại cảnh có ghi "Chưa chắc": hình được chọn dựa trên hai thứ này.
+
+Mô hình: Whisper của OpenAI (bản CTranslate2) và CLIP ViT-B/32, đều giấy phép MIT.
 
 ## Dữ liệu
 
@@ -52,6 +60,6 @@ cd backend && ../.venv/bin/uvicorn app.main:create_app --factory --reload
 cd frontend && npm run dev
 ```
 
-`AVE_TEST_RESOURCES` để kiểm thử dùng lại mô hình đã tải; bỏ đi thì mỗi lần chạy sẽ tải lại.
+`AVE_TEST_RESOURCES` để kiểm thử dùng lại mô hình đã tải; bỏ đi thì mỗi lần chạy sẽ tải lại. Hai bài thử lời dẫn và cảnh với mô hình thật chỉ chạy khi có `AVE_TEST_FOOTAGE` trỏ tới thư mục chứa `loi.wav`, `loi.mp4`, `nha.mp4`; các tệp này không nằm trong repo.
 
 Trên Windows thay `.venv/bin/` bằng `.venv\Scripts\`.

@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable
 
 import cv2
 import numpy as np
@@ -17,6 +17,7 @@ from .dna import Animation, Attr, Gradient, Range, Sample, Stroke, StyleDNA, Tex
 from .fonts import FONTS, Matcher, Match
 from .media import SAFE_INPUT, MediaError
 from .ocr import Line, Reader, rectify
+from .video import frames, scaled
 
 MARGIN = 0.5  # lề quanh dòng chữ khi cắt ra đo, theo chiều cao dòng
 Progress = Callable[[str, float], None]
@@ -76,32 +77,6 @@ class Look:
     shadow: float
     ink_height: float  # px trong khung phân tích
     clean: float  # 0..1, độ tách bạch giữa chữ và nền
-
-
-# ---------- Đọc khung hình ----------
-
-def frames(path: Path, size: tuple[int, int], fps: float, start: float = 0, length: float | None = None
-           ) -> Iterator[tuple[float, np.ndarray]]:
-    w, h = size
-    window = ["-t", f"{length:.3f}"] if length else []
-    process = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-nostdin", *SAFE_INPUT, "-ss", f"{start:.3f}", *window, "-i", str(path),
-         "-map", "0:V:0", "-vf", f"fps={fps:.5f},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    try:
-        index = 0
-        while len(data := process.stdout.read(w * h * 3)) == w * h * 3:
-            yield start + index / fps, np.frombuffer(data, np.uint8).reshape(h, w, 3)
-            index += 1
-    finally:
-        process.kill()
-        process.stdout.close()
-        process.wait()
-
-
-def scaled(meta: dict, long_side: int, multiple: int) -> tuple[int, int]:
-    scale = min(1, long_side / max(meta["width"], meta["height"]))
-    return tuple(max(multiple, round(meta[k] * scale / multiple) * multiple) for k in ("width", "height"))
 
 
 # ---------- Cảnh và chuyển cảnh ----------

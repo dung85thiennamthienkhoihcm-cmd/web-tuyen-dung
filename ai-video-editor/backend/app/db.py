@@ -48,6 +48,17 @@ MIGRATIONS = [
     );
     ALTER TABLE projects ADD COLUMN style_id TEXT REFERENCES styles(id) ON DELETE SET NULL;
     """,
+    """
+    -- Phân tích nội dung: lời dẫn cho video người dẫn, danh sách cảnh cho clip căn nhà.
+    ALTER TABLE assets ADD COLUMN content_status TEXT CHECK (content_status IN ('queued', 'processing', 'ready', 'failed'));
+    ALTER TABLE assets ADD COLUMN content_stage TEXT NOT NULL DEFAULT '';
+    ALTER TABLE assets ADD COLUMN content_progress REAL NOT NULL DEFAULT 0;
+    ALTER TABLE assets ADD COLUMN content_error TEXT;
+    ALTER TABLE assets ADD COLUMN content TEXT;
+    ALTER TABLE projects ADD COLUMN speech_model TEXT NOT NULL DEFAULT 'accurate';
+    -- Lựa chọn cảnh của người dùng cho từng câu; phần còn lại luôn được tính lại từ lời dẫn và nhãn cảnh.
+    ALTER TABLE projects ADD COLUMN scene_choices TEXT NOT NULL DEFAULT '{}';
+    """,
 ]
 
 

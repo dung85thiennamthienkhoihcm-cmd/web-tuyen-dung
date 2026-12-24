@@ -21,10 +21,13 @@ from pydantic import BaseModel, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import Settings
+from .content import SCENE_LABELS, UNSURE, SceneLabel, SceneList, Transcript
 from .db import Database
 from .dna import StyleDNA
 from .fonts import FONTS
+from .matching import make_plan
 from .media import ALLOWED_EXTENSIONS
+from .speech import rewrite
 from .worker import Worker
 
 Role = Literal["presenter", "house", "reference"]
@@ -50,6 +53,22 @@ class StyleUpdate(BaseModel):
     dna: StyleDNA | None = None
 
 
+class ContentRequest(BaseModel):
+    speech_model: Literal["accurate", "light"] = "accurate"
+
+
+class PhraseUpdate(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class SceneUpdate(BaseModel):
+    label: SceneLabel
+
+
+class ChoiceUpdate(BaseModel):
+    choice: str | None  # "presenter", "<clip>:<cảnh>", hoặc null để máy tự chọn
+
+
 def style_json(row, full: bool = True) -> dict:
     data = {k: row[k] for k in (
         "id", "name", "source_asset_id", "source_name", "status", "stage", "progress", "error", "created_at", "updated_at")}
@@ -67,6 +86,8 @@ def asset_json(row) -> dict:
         "id", "project_id", "role", "original_name", "size_bytes", "sha256", "status", "progress", "error", "created_at"
     )}
     data["metadata"] = json.loads(row["metadata"]) if row["metadata"] else None
+    data |= {k: row[k] for k in ("content_status", "content_stage", "content_progress", "content_error")}
+    data["content"] = json.loads(row["content"]) if row["content"] else None
     return data
 
 
@@ -277,6 +298,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with db.connect() as c:
             row = get_asset(c, asset_id)
             styles = drop_unfinished_styles(c, [asset_id])
+            if row["role"] == "presenter":
+                c.execute("UPDATE projects SET scene_choices = '{}' WHERE id = ?", (row["project_id"],))
             c.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
             c.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now(), row["project_id"]))
         worker.cancel([asset_id, *styles])
@@ -284,6 +307,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         remove_file(folder / "originals" / row["stored_name"])
         for suffix in (".jpg", ".mp4"):
             remove_file(folder / "derived" / (asset_id + suffix))
+        for thumb in (folder / "derived").glob(f"{asset_id}-s*.jpg"):
+            thumb.unlink()
 
     @app.post("/api/assets/{asset_id}/retry")
     def retry_asset(asset_id: str):
@@ -294,6 +319,120 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result = asset_json(get_asset(c, asset_id))
         worker.wake()
         return result
+
+    # ---------- Lời dẫn, cảnh và ghép cảnh ----------
+
+    @app.post("/api/projects/{project_id}/content")
+    def analyse_content(project_id: str, body: ContentRequest):
+        """Phân tích lời dẫn và mọi clip căn nhà chưa phân tích hoặc bị lỗi."""
+        with db.connect() as c:
+            get_project(c, project_id)
+            c.execute("UPDATE projects SET speech_model = ? WHERE id = ?", (body.speech_model, project_id))
+            count = c.execute(
+                """UPDATE assets SET content_status = 'queued', content_stage = '', content_progress = 0, content_error = NULL
+                   WHERE project_id = ? AND role IN ('presenter', 'house') AND status = 'ready'
+                   AND (content_status IS NULL OR content_status = 'failed')""", (project_id,)).rowcount
+        worker.wake()
+        return {"queued": count}
+
+    @app.delete("/api/projects/{project_id}/content", status_code=204)
+    def stop_content(project_id: str):
+        with db.connect() as c:
+            get_project(c, project_id)
+            where = "project_id = ? AND content_status IN ('queued', 'processing')"
+            ids = [r["id"] for r in c.execute(f"SELECT id FROM assets WHERE {where}", (project_id,))]
+            c.execute(f"UPDATE assets SET content_status = NULL WHERE {where}", (project_id,))
+        worker.cancel(ids)
+
+    @app.post("/api/assets/{asset_id}/content/redo")
+    def redo_content(asset_id: str):
+        """Phân tích lại từ đầu, bỏ những chỗ đã sửa tay của tệp này."""
+        with db.connect() as c:
+            row = get_asset(c, asset_id)
+            if row["content_status"] != "ready":
+                raise HTTPException(409, "Tệp này chưa phân tích xong.")
+            c.execute("UPDATE assets SET content_status = 'queued', content_progress = 0, content = NULL WHERE id = ?", (asset_id,))
+            if row["role"] == "presenter":
+                c.execute("UPDATE projects SET scene_choices = '{}' WHERE id = ?", (row["project_id"],))
+            result = asset_json(get_asset(c, asset_id))
+        worker.wake()
+        return result
+
+    @app.patch("/api/assets/{asset_id}/phrases/{phrase_id}")
+    def edit_phrase(asset_id: str, phrase_id: str, body: PhraseUpdate):
+        with db.connect() as c:
+            row = get_asset(c, asset_id)
+            if row["role"] != "presenter" or not row["content"]:
+                raise HTTPException(409, "Video này chưa có lời dẫn.")
+            transcript = Transcript.model_validate_json(row["content"])
+            if not any(p.id == phrase_id for p in transcript.phrases):
+                raise HTTPException(404, "Không tìm thấy câu này.")
+            transcript.phrases = [rewrite(p, body.text) if p.id == phrase_id else p for p in transcript.phrases]
+            c.execute("UPDATE assets SET content = ? WHERE id = ?", (transcript.model_dump_json(), asset_id))
+            return asset_json(get_asset(c, asset_id))
+
+    @app.patch("/api/assets/{asset_id}/scenes/{scene_id}")
+    def edit_scene(asset_id: str, scene_id: str, body: SceneUpdate):
+        with db.connect() as c:
+            row = get_asset(c, asset_id)
+            if row["role"] != "house" or not row["content"]:
+                raise HTTPException(409, "Clip này chưa phân tích cảnh.")
+            found = SceneList.model_validate_json(row["content"])
+            scene = next((s for s in found.scenes if s.id == scene_id), None)
+            if scene is None:
+                raise HTTPException(404, "Không tìm thấy cảnh này.")
+            scene.label, scene.edited = body.label, True
+            c.execute("UPDATE assets SET content = ? WHERE id = ?", (found.model_dump_json(), asset_id))
+            return asset_json(get_asset(c, asset_id))
+
+    @app.get("/api/assets/{asset_id}/scenes/{scene_id}/thumbnail")
+    def scene_thumbnail(asset_id: str, scene_id: Annotated[str, PathParam(pattern=r"^s\d+$")]):
+        with db.connect() as c:
+            row = get_asset(c, asset_id)
+        path = settings.project_dir(row["project_id"]) / "derived" / f"{asset_id}-{scene_id}.jpg"
+        if not path.exists():
+            raise HTTPException(404, "Chưa có ảnh của cảnh này.")
+        return FileResponse(path)
+
+    def load_footage(c, project_id: str):
+        """Lời dẫn (nếu đã có) và các cảnh của từng clip."""
+        rows = c.execute(
+            "SELECT * FROM assets WHERE project_id = ? AND content IS NOT NULL ORDER BY created_at", (project_id,)).fetchall()
+        speech = next((r for r in rows if r["role"] == "presenter"), None)
+        clips = {r["id"]: SceneList.model_validate_json(r["content"]).scenes for r in rows if r["role"] == "house"}
+        return (Transcript.model_validate_json(speech["content"]) if speech else None), clips
+
+    def plan_json(c, project) -> dict:
+        transcript, clips = load_footage(c, project["id"])
+        items = make_plan(transcript, clips, json.loads(project["scene_choices"])) if transcript else []
+        return {"items": [i.model_dump() for i in items],
+                "silences": [s.model_dump() for s in transcript.silences] if transcript else []}
+
+    @app.get("/api/projects/{project_id}/plan")
+    def read_plan(project_id: str):
+        with db.connect() as c:
+            return plan_json(c, get_project(c, project_id))
+
+    @app.put("/api/projects/{project_id}/plan/{phrase_id}")
+    def choose_scene(project_id: str, phrase_id: str, body: ChoiceUpdate):
+        with db.connect() as c:
+            project = get_project(c, project_id)
+            transcript, clips = load_footage(c, project_id)
+            if transcript is None or not any(p.id == phrase_id for p in transcript.phrases):
+                raise HTTPException(404, "Không tìm thấy câu này.")
+            options = {"presenter", *(f"{clip}:{s.id}" for clip, scenes in clips.items() for s in scenes)}
+            choices = json.loads(project["scene_choices"])
+            choices.pop(phrase_id, None)
+            if body.choice is not None:
+                if body.choice not in options:
+                    raise HTTPException(422, "Cảnh này không còn trong dự án.")
+                choices[phrase_id] = body.choice
+            c.execute("UPDATE projects SET scene_choices = ?, updated_at = ? WHERE id = ?", (json.dumps(choices), now(), project_id))
+            return plan_json(c, get_project(c, project_id))
+
+    @app.get("/api/scene-labels")
+    def scene_labels():
+        return {"labels": SCENE_LABELS, "unsure_below": UNSURE}
 
     @app.get("/api/assets/{asset_id}/{kind}")
     def asset_file(asset_id: str, kind: Literal["original", "proxy", "thumbnail"]):
