@@ -27,6 +27,8 @@ input[type=range] { width: 100%; min-height: 2.75rem; accent-color: #115e59; dis
 .title { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid #e7e5e4; }
 .title textarea, .title .link { grid-column: 1 / -1; min-height: 2.75rem; }
 .title label { font-size: .85rem; }
+.title .tick { grid-column: 1 / -1; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; font-size: 1rem; }
+.title label.tick input { width: 1.4rem; min-height: 0; height: 1.4rem; accent-color: #115e59; }
 .title input { width: 100%; min-height: 2.75rem; font: inherit; font-size: 1rem; border: 1px solid #a8a29e; border-radius: 6px; padding: .5rem; background: #fff; color: inherit; }
 .chat label { font-weight: 600; }
 .chat div { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin-top: .4rem; }

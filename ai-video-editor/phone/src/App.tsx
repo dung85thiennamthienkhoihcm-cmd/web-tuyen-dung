@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Box, ModelName } from "./ai.ts";
+import { prepare } from "./behind.ts";
 import { NotUnderstood, understand } from "./chat.ts";
 import { device, interrupted, lines, note, recall, remember, step } from "./log.ts";
 import { FACE_H, FACE_W, LIMIT, looks, make, open, portraits, sound, still, toScenes, type Clip } from "./movie.ts";
@@ -66,11 +67,15 @@ export function App() {
   function watchFrom(from: number, b: Built = built) {
     unlock();
     const control = new AbortController();
-    setLive(true);
-    setError("");
     // Chờ một nhịp để lần sửa vừa rồi (nếu có) dừng xong lượt phát cũ.
-    setTimeout(() => {
+    setTimeout(async () => {
       playing.current?.abort();
+      let ok = false;
+      if (b.lines.some((l) => l.behind)) await long(async (signal) => { await prepare(person!, b, signal, (value) => setWork({ label: "tách người khỏi nền", value })); ok = true; });
+      else ok = true;
+      if (!ok) return;
+      setLive(true);
+      setError("");
       playing.current = control;
       play(canvas.current!, clips, b, from, control.signal, setAt).then(() => { if (!control.signal.aborted) setAt(0); }, (e: Error) => { note(`LỖI phát thử: ${e.message}`); setError(`Không phát thử được: ${e.message}`); })
         .finally(() => { if (playing.current === control) { playing.current = null; setLive(false); } });
@@ -209,6 +214,7 @@ export function App() {
 
   const render = (b: Built = built) => long(async (signal) => {
     halt();
+    await prepare(person!, b, signal, (value) => setWork({ label: "tách người khỏi nền", value }));
     say("xuất video");
     const t = performance.now();
     const file = await make(clips, b.shots, b.lines, b.style, b.spans, signal, (value) => setWork({ label: "xuất video", value }));
@@ -293,6 +299,7 @@ export function App() {
                   <Line text={t.text} most={LONGEST_TITLE} label="Nội dung chữ thêm" disabled={!!work} onSave={(value) => { set({ text: value.trim() }); setAt(now.start + 0.3); }} />
                   <Seconds label="Từ giây" value={now.start} max={built.duration - 0.5} disabled={!!work} onSave={(v) => { set({ start: toSource(spans(project.cuts, length), v) }); setAt(v + 0.3); }} />
                   <Seconds label="Hiện mấy giây" value={now.length} min={0.5} max={built.duration - now.start} disabled={!!work} onSave={(v) => set({ length: v })} />
+                  <label className="tick"><input type="checkbox" checked={!!t.look?.behind} disabled={!!work} onChange={(e) => { set({ look: { ...t.look, behind: e.target.checked, y: undefined } }); setAt(now.start + 0.3); }} />Nằm sau lưng người dẫn</label>
                   <button className="link" disabled={!!work} onClick={() => change({ ...project, titles: project.titles.filter((k) => k.id !== t.id) })}>Xóa chữ này</button>
                 </div>
               );
@@ -359,6 +366,7 @@ export function App() {
         </>
       )}
 
+      <Install />
       <details className="log">
         <summary>Thông số chạy máy</summary>
         <p>Gửi phần này cho tôi khi gặp lỗi. Không có video hay lời nói.</p>
@@ -421,6 +429,9 @@ function Preview({ canvas, clips, built, at, idle }: { canvas: RefObject<HTMLCan
     // Vẽ lần lượt, bỏ qua yêu cầu đã cũ, để không mở nhiều bộ giải mã cùng lúc.
     queue.current = queue.current.then(async () => {
       if (old || !canvas.current) return;
+      const voice = clips.get("presenter");
+      if (voice) await prepare(voice, built, new AbortController().signal, () => {}, at);
+      if (old) return;
       await still(canvas.current.getContext("2d")!, clips, built.shots, built.lines, built.style, at);
       setError("");
     }).catch((e: Error) => setError(e.message));
@@ -431,6 +442,27 @@ function Preview({ canvas, clips, built, at, idle }: { canvas: RefObject<HTMLCan
       <canvas ref={canvas} width={WIDTH} height={HEIGHT} role="img" aria-label={`Khung hình lúc ${clock(at)}`} />
       {error && <p role="alert" className="error">{error}</p>}
     </>
+  );
+}
+
+interface Prompt extends Event { prompt: () => Promise<unknown> }
+/** Mời đưa trang ra màn hình chính. Android cài bằng một nút, iPhone phải làm bằng tay trong Safari. */
+function Install() {
+  const [offer, setOffer] = useState<Prompt | null>(null), [done, setDone] = useState(() => matchMedia("(display-mode: standalone)").matches);
+  useEffect(() => {
+    const ask = (e: Event) => { e.preventDefault(); setOffer(e as Prompt); }, ok = () => setDone(true);
+    addEventListener("beforeinstallprompt", ask);
+    addEventListener("appinstalled", ok);
+    return () => { removeEventListener("beforeinstallprompt", ask); removeEventListener("appinstalled", ok); };
+  }, []);
+  if (done) return null;
+  return (
+    <details className="log">
+      <summary>Đưa ra màn hình chính</summary>
+      {offer ? <button className="button quiet" onClick={() => { offer.prompt(); setOffer(null); }}>Cài ra màn hình chính</button>
+        : <p>iPhone: trong Safari, bấm nút Chia sẻ rồi chọn Thêm vào MH chính. Android: trong Chrome, mở menu ba chấm rồi chọn Thêm vào màn hình chính.</p>}
+      <p>Trên iPhone, ứng dụng ngoài màn hình chính lưu riêng với Safari, nên lần đầu phải tải lại bộ nghe và chưa có các chỉnh sửa cũ.</p>
+    </details>
   );
 }
 

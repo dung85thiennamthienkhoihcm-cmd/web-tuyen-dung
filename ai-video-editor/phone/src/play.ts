@@ -2,7 +2,8 @@
 import { note } from "./log.ts";
 import { track, type Clip } from "./movie.ts";
 import type { Built } from "./edit.ts";
-import { drawLines, fonts, HEIGHT, whip, whips, WIDTH } from "./style.ts";
+import { compose } from "./behind.ts";
+import { fonts, HEIGHT, whips, WIDTH } from "./style.ts";
 
 let context: AudioContext | null = null, players: HTMLVideoElement[] = [];
 let kept: { key: string; sound: AudioBuffer } | null = null;
@@ -73,8 +74,7 @@ export async function play(canvas: HTMLCanvasElement, clips: Map<string, Clip>, 
         if (v.readyState >= 2 && !v.seeking) {
           const scale = Math.max(WIDTH / v.videoWidth, HEIGHT / v.videoHeight), w = WIDTH / scale, h = HEIGHT / scale;
           g.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, WIDTH, HEIGHT);
-          whip(g, cuts, t);
-          drawLines(g, lines, t, style);
+          compose(g, lines, style, cuts, shot, v.currentTime, t);
           frames++;
           if (shot.source === "presenter" && t - shot.start > 0.5) worst = Math.max(worst, Math.abs(off));
         } else waits++;

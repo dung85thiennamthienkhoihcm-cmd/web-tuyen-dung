@@ -6,7 +6,8 @@ import {
 import { LABELS, type Label, type Scene, type Shot } from "./plan.ts";
 import { toOutput, toSource, type Span } from "./edit.ts";
 import { RATE } from "./speech.ts";
-import { drawLines, fonts, HEIGHT, whip, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
+import { compose } from "./behind.ts";
+import { fonts, HEIGHT, whips, WIDTH, type Line, type Pen, type Style } from "./style.ts";
 
 export const LIMIT = 90; // giây lời dẫn
 const FPS = 30;
@@ -102,6 +103,19 @@ export async function portraits(clip: Clip, end: number): Promise<{ time: number
   return found;
 }
 
+/** Các khung người dẫn đúng như bản xuất, ép về hình vuông cho bộ tách người. */
+export async function frames(clip: Clip, times: number[], side: number, stop: AbortSignal): Promise<Uint8ClampedArray[]> {
+  const g = canvasOf(side, side), found: Uint8ClampedArray[] = [];
+  g.setTransform(side / WIDTH, 0, 0, side / HEIGHT, 0, 0);
+  g.imageSmoothingQuality = "high";
+  for await (const sample of new VideoSampleSink(clip.video).samplesAtTimestamps(times.map((t) => inside(clip, t)))) {
+    if (stop.aborted) { sample?.close(); throw new DOMException("Đã dừng.", "AbortError"); }
+    if (sample) { fill(g, sample, clip); sample.close(); }
+    found.push(g.getImageData(0, 0, side, side).data);
+  }
+  return found;
+}
+
 export async function looks(clip: Clip): Promise<Look[]> {
   const times = await moments(clip, clip.duration);
   const square = canvasOf(224, 224), tiny = canvasOf(18, 32);
@@ -190,8 +204,7 @@ export async function still(g: CanvasRenderingContext2D, clips: Map<string, Clip
   if (!sample) return;
   fill(g, sample, clip);
   sample.close();
-  whip(g, whips(shots, style.whip), t);
-  drawLines(g, lines, t, style);
+  compose(g, lines, style, whips(shots, style.whip), shot, shot.from + t - shot.start, t);
 }
 
 export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[], style: Style, kept: Span[], stop: AbortSignal, progress: (value: number) => void): Promise<File> {
@@ -210,7 +223,7 @@ export async function make(clips: Map<string, Clip>, shots: Shot[], lines: Line[
       let slot = a;
       for await (const sample of new VideoSampleSink(clip.video).samplesAtTimestamps(times)) {
         if (stop.aborted) { sample?.close(); throw new DOMException("Đã dừng.", "AbortError"); }
-        if (sample) { fill(g, sample, clip); sample.close(); whip(g, cuts, slot / FPS); drawLines(g, lines, slot / FPS, style); }
+        if (sample) { fill(g, sample, clip); sample.close(); compose(g, lines, style, cuts, shot, shot.from + slot / FPS - shot.start, slot / FPS); }
         const frame = new VideoSample(canvas, { timestamp: slot / FPS, duration: 1 / FPS });
         await video.add(frame);
         frame.close();

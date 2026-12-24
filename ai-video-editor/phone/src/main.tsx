@@ -10,3 +10,5 @@ if (!crossOriginIsolated && "serviceWorker" in navigator && import.meta.env.PROD
   Promise.race([navigator.serviceWorker.register("./sw.js").then(() => navigator.serviceWorker.ready), new Promise((r) => setTimeout(r, 5000))])
     .then(() => location.reload(), show);
 } else show();
+// Xin giữ lại bộ nghe đã tải, để máy không tự xóa khi gần hết chỗ.
+navigator.storage?.persist?.().catch(() => {});

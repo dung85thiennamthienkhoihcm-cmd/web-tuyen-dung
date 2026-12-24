@@ -147,13 +147,18 @@ export function apply(p: Project, c: Command, x: Context): Result {
       return { project, reply: `Đã đổi ${shown(places)} thành "${text}".` };
     }
     case "style_text": {
-      if (c.layer === "behind") throw new NotUnderstood("Bản điện thoại chưa đưa được chữ ra sau lưng người.");
+      if (c.layer) {
+        const ids = mine.length ? mine : everything ? p.titles.map((t) => t.id) : [], back = c.layer === "behind";
+        if (!ids.length) throw new NotUnderstood(back ? 'Chỉ chữ thêm mới đưa ra sau lưng người được, chữ lời nói thì không. Hãy nhắn: thêm chữ "..." sau lưng người ở giây 1.' : "Chữ đó vốn đang ở trước người.");
+        const project = { ...p, titles: p.titles.map((t) => (ids.includes(t.id) ? { ...t, look: { ...t.look, behind: back, y: undefined } } : t)) };
+        const { layer, ...rest } = c, more = Object.keys(rest).length > 2 ? apply(project, { ...rest, where: ids.length === 1 ? `text:${p.titles.find((t) => t.id === ids[0])!.text}` : "title" }, x) : null;
+        return { project: more?.project ?? project, reply: `Đã đưa ${ids.length} chữ thêm ${back ? "ra sau lưng người" : "ra trước"}.${more ? ` ${more.reply}` : ""}` };
+      }
       const { color, size, position, case: letters } = c, done: string[] = [];
       if (color) done.push(`màu ${NAMES[color]}`);
       if (size) done.push(size === "bigger" ? "to hơn" : size === "smaller" ? "nhỏ hơn" : `cỡ ${size}%`);
       if (position) done.push({ top: "lên trên", middle: "ra giữa", bottom: "xuống dưới", up: "cao hơn", down: "thấp hơn" }[position]);
       if (letters) done.push(letters === "upper" ? "in hoa" : "chữ thường");
-      if (!done.length) throw new NotUnderstood("Chữ trên bản điện thoại luôn nằm trước người.");
       const scale = (old: number) => limit(size === "bigger" ? old * 1.2 : size === "smaller" ? old / 1.2 : (size as number) / 100, 0.5, 2);
       const height = (old: number) => limit(position === "top" ? 0.15 : position === "middle" ? 0.5 : position === "bottom" ? 0.76 : old + (position === "up" ? -0.08 : 0.08), 0.12, 0.78);
       if (mine.length) {
@@ -235,7 +240,9 @@ export function apply(p: Project, c: Command, x: Context): Result {
       const at = a ?? (c.where === "first" ? 0 : c.where === "middle" ? now.duration / 2 : c.where === "last" ? now.rows.at(-1)!.start : c.where === "selected" ? x.at : now.rows[rowsAt(c.where)[0]]?.start ?? x.at);
       if (at >= now.duration) throw new NotUnderstood(`Video chỉ dài ${seconds(now.duration)}, không có giây ${at}.`);
       const length = Math.min(b === undefined ? 3 : b - at, now.duration - at);
-      return { project: addTitle(p, text, at, length, x.length), reply: `Đã thêm chữ "${text}" từ giây ${at.toFixed(1).replace(".", ",")}, hiện ${seconds(length)}.` };
+      const project = addTitle(p, text, at, length, x.length);
+      if (c.layer === "behind") project.titles.at(-1)!.look = { behind: true };
+      return { project, reply: `Đã thêm chữ "${text}"${c.layer === "behind" ? " sau lưng người" : ""} từ giây ${at.toFixed(1).replace(".", ",")}, hiện ${seconds(length)}.` };
     }
     default: throw new NotUnderstood("Tôi chưa làm được việc này.");
   }

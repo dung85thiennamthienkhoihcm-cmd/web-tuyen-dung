@@ -285,7 +285,7 @@ function textCommand(clause: Clause, onScreen: string[], now: number, selected: 
   if (adding) aim = t.replace(/§\d+§/g, " ");
   let where = placeOf({ ...clause, text: aim.split(/\s+/).filter(Boolean).join(" ") }, onScreen);
   if (!quoted.length && has(/\bva\b/, t) && (any(look) || remove)) throw new NotUnderstood("Bạn nhắc tới nhiều chỗ chữ trong một ý. Hãy nhắn từng chỗ một để tôi không sửa nhầm.");
-  if (adding) return { do: "add_text", where: where && !["all", "title", "caption", "price", "legal", "contact"].includes(where) && !where.startsWith("text:") ? where : `time:${now.toFixed(2)}`, text: clause.quotes[quoted.at(-1)!] };
+  if (adding) return { do: "add_text", where: where && !["all", "title", "caption", "price", "legal", "contact"].includes(where) && !where.startsWith("text:") ? where : `time:${now.toFixed(2)}`, text: clause.quotes[quoted.at(-1)!], ...(has(/sau (?:lung|nguoi)/, t) && { layer: "behind" as const }) };
   if (quoted.length && !remove && has(/\b(?:doi|sua|thay|chinh|ghi|viet|de)\b|\bthanh\b|§ ?:|: ?§/, t)) {
     const content = clause.quotes[quoted.at(-1)!];
     if (quoted.length > 1) where = `text:${clause.quotes[quoted[0]]}`;

@@ -3,7 +3,7 @@ export const RATE = 16000;
 const HOP = RATE / 50; // 20 ms
 
 export interface Word { text: string; start: number; end: number; hot?: boolean; look?: WordLook } // hot: từ khóa, tô màu nhấn
-export interface WordLook { color?: string; size?: number; upper?: boolean; y?: number; hidden?: boolean } // chỉnh riêng; y: phần chiều cao khung
+export interface WordLook { color?: string; size?: number; upper?: boolean; y?: number; behind?: boolean; hidden?: boolean } // chỉnh riêng; y: phần chiều cao khung
 export interface Piece { start: number; end: number; voiced: boolean[] } // giây; voiced: mỗi ô 20 ms
 
 function levels(audio: Float32Array) {

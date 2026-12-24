@@ -21,7 +21,7 @@ export const STYLES = {
 export type StyleName = keyof typeof STYLES;
 
 export interface Face { time: number; box: [number, number, number, number] } // trái, trên, phải, dưới; 0..1 trên khung thành phẩm
-export interface Line { words: Word[]; end: number; y: number }
+export interface Line { words: Word[]; end: number; y: number; behind?: boolean }
 
 /** Mặt người dẫn đang hiện trong khoảng này của video thành phẩm. */
 function seenIn(shots: Shot[], faces: Face[], start: number, end: number): Face[] {
@@ -38,10 +38,11 @@ export function placeTitles(titles: Title[], captions: Line[], shots: Shot[], fa
   const out: Line[] = [], tall = (l: Line) => Math.max(...l.words.map((w) => (w.hot ? style.accent : style.main).size * (w.look?.size ?? 1))) * 0.6;
   for (const t of titles) {
     const words = t.text.trim().replace(/\s+/g, " ").replace(/(\d) (?=(?:tỷ|tỉ|triệu|tr|m2|m²|mét|phòng|pn|tầng|lầu|căn)(?!\p{L}))/giu, "$1\u00a0").split(" "), end = t.start + t.length;
-    const others = [...captions, ...out].filter((l) => l.words[0].start < end && l.end > t.start), seen = seenIn(shots, faces, t.start, end);
+    const others = [...captions, ...out].filter((l) => l.words[0].start < end && l.end > t.start), seen = seenIn(shots, faces, t.start, end), behind = t.look?.behind;
+    const head = behind && seen.length ? Math.min(...seen.map((f) => f.box[1])) : null; // chữ sau lưng: đầu che một phần dòng cuối
     let best = { cost: Infinity, lines: [] as Line[] };
     for (const shrink of [1, 0.85, 0.72, 0.6]) { // không đủ chỗ trống thì thu nhỏ dần
-      const scale = (t.look?.size ?? 1) * shrink, size = style.accent.size * scale, step = size * 1.2;
+      const scale = (t.look?.size ?? 1) * shrink * (behind ? 1.25 : 1), size = style.accent.size * scale, step = size * 1.2;
       const fit = Math.max(6, Math.floor((WIDTH * 0.88) / (size * HEIGHT * 0.52))), count = Math.ceil(t.text.length / fit), rows: string[][] = [[]];
       for (const w of words) { // chia các dòng dài gần bằng nhau
         const now = rows.at(-1)!;
@@ -49,9 +50,9 @@ export function placeTitles(titles: Title[], captions: Line[], shots: Shot[], fa
       }
       const half = (rows.length * step) / 2;
       for (let y = SAFE.top + half; y <= SAFE.bottom - half + 1e-9; y += 0.01) {
-        const cost = Math.abs(y - (t.look?.y ?? TITLE_Y)) + (seen.some((f) => y - half < f.box[3] + 0.02 && y + half > f.box[1] - 0.02) ? 100 : 0)
+        const cost = Math.abs(y - (t.look?.y ?? (head === null ? TITLE_Y : head - half + step * 0.3))) + (!behind && seen.some((f) => y - half < f.box[3] + 0.02 && y + half > f.box[1] - 0.02) ? 100 : 0)
           + (others.some((l) => y - half < l.y + tall(l) && y + half > l.y - tall(l)) ? 10 : 0);
-        if (cost < best.cost - 1e-9) best = { cost, lines: rows.map((row, i) => ({ words: row.map((text) => ({ text, start: t.start, end, hot: true, look: { ...t.look, size: scale } })), end, y: y - half + step * (i + 0.5) })) };
+        if (cost < best.cost - 1e-9) best = { cost, lines: rows.map((row, i) => ({ words: row.map((text) => ({ text, start: t.start, end, hot: true, look: { ...t.look, size: scale } })), end, y: y - half + step * (i + 0.5), behind })) };
       }
       if (best.cost < 10) break;
     }

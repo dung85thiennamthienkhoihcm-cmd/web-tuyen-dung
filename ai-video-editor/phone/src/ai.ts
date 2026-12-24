@@ -8,10 +8,11 @@ import { RATE, split, timed, type Word } from "./speech.ts";
 
 export type ModelName = "full" | "light";
 export type Job = { kind: "listen"; audio: Float32Array; model: ModelName; threads: number } | { kind: "scenes"; images: Uint8ClampedArray[]; labels: Float32Array; threads: number }
+  | { kind: "person"; images: Uint8ClampedArray[]; side: number; model: string; threads: number }
   | { kind: "faces"; images: Uint8ClampedArray[]; width: number; height: number; model: string; threads: number };
 export type Box = [number, number, number, number];
 export type Reply = { type: "download" | "progress"; value: number } | { type: "loaded"; seconds: number } | { type: "error"; message: string }
-  | { type: "done"; seconds: number; result: Word[][] | number[][] | (Box | null)[] };
+  | { type: "done"; seconds: number; result: Word[][] | number[][] | (Box | null)[] | Uint8Array[] };
 
 // Ghim đúng phiên bản đã đo.
 const SPEECH = {
@@ -93,6 +94,20 @@ async function faces(images: Uint8ClampedArray[], width: number, height: number,
   return result;
 }
 
+/** Độ phủ 0..255 của người trên từng khung. */
+async function people(images: Uint8ClampedArray[], side: number, model: string, ready: () => void): Promise<Uint8Array[]> {
+  const session = await ort.InferenceSession.create(model), count = side * side, result: Uint8Array[] = [];
+  ready();
+  for (const [i, px] of images.entries()) {
+    const input = new Float32Array(3 * count);
+    for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) input[c * count + k] = px[k * 4 + c] / 255;
+    const out = (await session.run({ [session.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, side, side]) }))[session.outputNames[0]].data as Float32Array;
+    result.push(Uint8Array.from(out, (v) => { const a = Math.min(1, Math.max(0, (v - 0.3) / 0.4)); return 255 * a * a * (3 - 2 * a); })); // làm gọn viền
+    say({ type: "progress", value: (i + 1) / images.length });
+  }
+  return result;
+}
+
 onmessage = async ({ data }: MessageEvent<Job>) => {
   try {
     env.backends.onnx.wasm!.numThreads = data.threads;
@@ -101,7 +116,7 @@ onmessage = async ({ data }: MessageEvent<Job>) => {
     let t = performance.now();
     const ready = () => { say({ type: "loaded", seconds: (performance.now() - t) / 1000 }); t = performance.now(); };
     const result = data.kind === "listen" ? await listen(data.audio, data.model, ready) 
-      : data.kind === "scenes" ? await scenes(data.images, data.labels, ready) : await faces(data.images, data.width, data.height, data.model, ready);
+      : data.kind === "scenes" ? await scenes(data.images, data.labels, ready) : data.kind === "person" ? await people(data.images, data.side, data.model, ready) : await faces(data.images, data.width, data.height, data.model, ready);
     say({ type: "done", seconds: (performance.now() - t) / 1000, result });
   } catch (e) {
     say({ type: "error", message: (e as Error)?.message ?? String(e) });

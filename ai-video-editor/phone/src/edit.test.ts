@@ -4,6 +4,7 @@ import { NotUnderstood, understand } from "./chat.ts";
 import { apply, build, EMPTY, retype, spans, toOutput, toSource, type Context, type Project } from "./edit.ts";
 import { phrases, type Label, type Scene } from "./plan.ts";
 import { silences, type Word } from "./speech.ts";
+import { STYLES } from "./style.ts";
 
 let clock = 0;
 const say = (line: string): Word[] => { const w = line.split(" ").map((text) => ({ text, start: clock, end: (clock += 0.3) })); clock += 1; return w; }; // nghỉ 1 giây sau mỗi câu
@@ -106,6 +107,17 @@ test("chữ thêm: đúng lúc, sửa và xóa bằng lời, không đè mặt h
   assert.deepEqual(show(cut).titles.map((t) => Math.round(t.start * 10) / 10), [2]);
   fails('thêm chữ "A" ở giây 900');
   fails(`thêm chữ "${"a ".repeat(60)}" ở giây 1`);
+});
+
+test("chữ sau lưng người: chỉ chữ thêm, nằm ngang đỉnh đầu, đưa ra trước lại né mặt", () => {
+  const faces = Array.from({ length: 30 }, (_, time) => ({ time, box: [0.4, 0.34, 0.6, 0.47] as [number, number, number, number] }));
+  const p = send('thêm chữ "Bình Thạnh" sau lưng người ở giây 0'), rows = (q: Project) => build(q, x.scenes, faces, clock).lines.filter((l) => l.words[0].look?.size);
+  assert.equal(p.titles[0].look?.behind, true);
+  const low = rows(p).at(-1)!, half = STYLES.m1.accent.size * low.words[0].look!.size! * 0.6;
+  assert.ok(low.behind && low.y < 0.34 && low.y + half > 0.34);
+  const q = send("đưa chữ bình thạnh ra trước người", p);
+  assert.ok(rows(q).every((l) => !l.behind && l.y + half * 0.8 <= 0.34));
+  assert.equal(send("đưa chữ ra sau lưng người", q).titles[0].look?.behind, true);
 });
 
 test("việc bản điện thoại chưa có thì nói rõ, không sửa gì", () => {
